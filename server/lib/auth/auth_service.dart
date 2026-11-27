@@ -1,6 +1,8 @@
 /// Service d'authentification pour le serveur.
 library;
 
+import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -35,8 +37,9 @@ class AuthService {
   /// Génère un jeton de session aléatoire.
   String generateToken() {
     final random = Uint8List(32);
+    final secureRandom = Random.secure();
     for (int i = 0; i < 32; i++) {
-      random[i] = (crypto.Random.secure().nextInt(256));
+      random[i] = secureRandom.nextInt(256);
     }
     return base64Encode(random);
   }

@@ -78,7 +78,9 @@ class User {
     };
   }
 
-  /// Crée un User depuis une ligne PostgreSQL.
+  /// Crée un User depuis une ligne de base de données.
+  ///
+  /// Gère les dates stockées en TEXT (SQLite) ou retournées en DateTime (PostgreSQL).
   factory User.fromPostgresRow(Map<String, dynamic> row) {
     return User(
       id: row['id'] as int,
@@ -87,7 +89,7 @@ class User {
       role: UserRole.fromString(row['role'] as String),
       fullName: row['full_name'] as String?,
       serviceId: row['service_id'] as int?,
-      createdAt: row['created_at'] as DateTime?,
+      createdAt: _parseDate(row['created_at']),
     );
   }
 
@@ -176,14 +178,16 @@ class Session {
     };
   }
 
-  /// Crée une Session depuis une ligne PostgreSQL.
+  /// Crée une Session depuis une ligne de base de données.
+  ///
+  /// Gère les dates stockées en TEXT (SQLite) ou retournées en DateTime (PostgreSQL).
   factory Session.fromPostgresRow(Map<String, dynamic> row) {
     return Session(
       id: row['id'] as int,
       userId: row['user_id'] as int,
       token: row['token'] as String,
-      createdAt: row['created_at'] as DateTime,
-      expiresAt: row['expires_at'] as DateTime?,
+      createdAt: _parseDate(row['created_at'])!,
+      expiresAt: _parseDate(row['expires_at']),
     );
   }
 
@@ -197,4 +201,17 @@ class Session {
   String toString() {
     return 'Session(id: $id, userId: $userId, token: $token, expiresAt: $expiresAt)';
   }
+}
+
+/// Parse une date depuis une valeur de base de données.
+///
+/// Gère les cas où la valeur est :
+/// - une String ISO8601 (SQLite TEXT)
+/// - un DateTime (PostgreSQL timestamp)
+/// - null
+DateTime? _parseDate(dynamic value) {
+  if (value == null) return null;
+  if (value is DateTime) return value;
+  if (value is String) return DateTime.parse(value);
+  throw ArgumentError('Cannot parse date from: $value (${value.runtimeType})');
 }

@@ -18,7 +18,6 @@ class TcpServer {
 
   final int port;
   ServerSocket? _server;
-  final LengthPrefixFramer _framer = LengthPrefixFramer();
   final LoginHandler _loginHandler = LoginHandler.instance;
   final LogoutHandler _logoutHandler = LogoutHandler.instance;
   final ProfileHandler _profileHandler = ProfileHandler.instance;
@@ -54,12 +53,20 @@ class TcpServer {
 
     socket.listen(
       (List<int> data) {
-        // Ajouter les données au framer
-        final messages = clientFramer.add(data);
+        try {
+          // Ajouter les données au framer
+          final messages = clientFramer.add(data);
 
-        // Traiter chaque message complet
-        for (final message in messages) {
-          _handleMessage(socket, message);
+          // Traiter chaque message complet
+          for (final message in messages) {
+            _handleMessage(socket, message);
+          }
+        } on FrameTooLargeException catch (e) {
+          print('Frame too large from $remote: $e');
+          socket.close();
+        } catch (e) {
+          print('Framing error from $remote: $e');
+          socket.close();
         }
       },
       onError: (Object error) {
@@ -74,7 +81,7 @@ class TcpServer {
   }
 
   /// Traite un message reçu d'un client.
-  void _handleMessage(Socket socket, List<int> messageBytes) {
+  Future<void> _handleMessage(Socket socket, List<int> messageBytes) async {
     try {
       // Décoder le message JSON
       final jsonString = utf8.decode(messageBytes);
@@ -86,15 +93,16 @@ class TcpServer {
       final request = Request.fromJson(json);
 
       // Router vers le handler approprié
-      final response = _routeRequest(request);
+      final response = await _routeRequest(request);
 
       // Envoyer la réponse
       _sendResponse(socket, response);
-    } catch (e) {
+    } catch (e, stackTrace) {
       print('Error handling message: $e');
+      print('StackTrace: $stackTrace');
       final errorResponse = Response.error(
         'error-${DateTime.now().millisecondsSinceEpoch}',
-        'Invalid request format',
+        'Invalid request format: $e',
       );
       _sendResponse(socket, errorResponse);
     }

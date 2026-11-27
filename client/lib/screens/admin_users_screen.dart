@@ -391,7 +391,7 @@ class _UserFormDialogState extends State<_UserFormDialog> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
-                value: _selectedRole,
+                initialValue: _selectedRole,
                 decoration: const InputDecoration(
                   labelText: 'Rôle',
                   prefixIcon: Icon(Icons.admin_panel_settings),

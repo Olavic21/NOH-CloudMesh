@@ -148,8 +148,8 @@ class AuthService {
       action: RequestAction.updateProfile,
       token: _token,
       payload: {
-        if (fullName != null) 'full_name': fullName,
-        if (email != null) 'email': email,
+        'full_name': ?fullName,
+        'email': ?email,
       },
     );
 
@@ -223,8 +223,8 @@ class AuthService {
         'email': email,
         'password': password,
         'role': role.value,
-        if (fullName != null) 'full_name': fullName,
-        if (serviceId != null) 'service_id': serviceId,
+        'full_name': ?fullName,
+        'service_id': ?serviceId,
       },
     );
 
@@ -257,12 +257,12 @@ class AuthService {
       token: _token,
       payload: {
         'user_id': userId,
-        if (username != null) 'username': username,
-        if (email != null) 'email': email,
-        if (password != null) 'password': password,
+        'username': ?username,
+        'email': ?email,
+        'password': ?password,
         if (role != null) 'role': role.value,
-        if (fullName != null) 'full_name': fullName,
-        if (serviceId != null) 'service_id': serviceId,
+        'full_name': ?fullName,
+        'service_id': ?serviceId,
       },
     );
 
