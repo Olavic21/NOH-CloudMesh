@@ -4,6 +4,7 @@ import 'package:noh_server/src/dispatch/router.dart';
 import 'package:noh_server/src/protocol/error_codes.dart';
 import 'package:noh_server/src/services/request_queries.dart';
 import 'package:noh_server/src/services/request_service.dart';
+import 'package:noh_server/src/services/request_status_service.dart';
 import 'package:noh_server/src/services/service_exception.dart';
 
 /// Table des actions du serveur. Chaque module ajoute ses routes ici.
@@ -23,6 +24,7 @@ Router buildRouter({Authenticator? authenticator, Database? database}) {
 void _registerRequests(Router router, Database db) {
   final requests = RequestService(db);
   final queries = RequestQueries(db);
+  final statuses = RequestStatusService(db);
 
   router.registerAuthenticated('requests.create', (request, user) async {
     final created = await requests.create(
@@ -58,6 +60,15 @@ void _registerRequests(Router router, Database db) {
     final id = _requiredInt(request.payload, 'id');
     return {'request': await queries.get(user, id)};
   });
+
+  router.registerAuthenticated('requests.transition', (request, user) async {
+    return statuses.transition(
+      actor: user,
+      requestId: _requiredInt(request.payload, 'id'),
+      toStatus: _requiredString(request.payload, 'to_status'),
+      comment: _optionalString(request.payload, 'comment'),
+    );
+  });
 }
 
 String _requiredString(Map<String, Object?> payload, String key) {
@@ -73,7 +84,9 @@ String? _optionalString(Map<String, Object?> payload, String key) {
   if (value == null) return null;
   if (value is! String) {
     throw ServiceException(
-        ErrorCode.badRequest, 'Champ « $key » doit être une chaîne');
+      ErrorCode.badRequest,
+      'Champ « $key » doit être une chaîne',
+    );
   }
   return value;
 }
@@ -82,7 +95,9 @@ int _requiredInt(Map<String, Object?> payload, String key) {
   final value = payload[key];
   if (value is! int) {
     throw ServiceException(
-        ErrorCode.badRequest, 'Champ « $key » entier obligatoire');
+      ErrorCode.badRequest,
+      'Champ « $key » entier obligatoire',
+    );
   }
   return value;
 }
@@ -92,7 +107,9 @@ int? _optionalInt(Map<String, Object?> payload, String key) {
   if (value == null) return null;
   if (value is! int) {
     throw ServiceException(
-        ErrorCode.badRequest, 'Champ « $key » doit être un entier');
+      ErrorCode.badRequest,
+      'Champ « $key » doit être un entier',
+    );
   }
   return value;
 }
