@@ -116,10 +116,70 @@ Les types supplémentaires seront ajoutés après validation des écrans de l'ap
 | `NOT_FOUND` | Ressource inexistante | Élément introuvable |
 | `FRAME_TOO_LARGE` | Message au-delà de 1 Mo | Message trop volumineux |
 | `INTERNAL` | Erreur interne du serveur | Erreur serveur, réessayez plus tard |
-
+| `FORBIDDEN` | Jeton valide, mais rôle insuffisant pour l'action |
+| `INVALID_TRANSITION` | Changement de statut interdit depuis le statut courant |
 **Règle :** l'application affiche le message utilisateur, jamais le code brut.
 
 ---
+## Authentification
+
+### Jeton
+
+- Toute action sauf `auth.login` porte un champ `token` (string) au niveau de l'enveloppe.
+- Le serveur génère le jeton : 32 octets aléatoires (`Random.secure()`), encodés en base64url.
+- Le serveur ne stocke que le haché SHA-256 (hex) du jeton, dans `sessions.token_hash`.
+- Durée de validité : 12 heures (`sessions.expires_at`), vérifiée à chaque requête.
+- `auth.logout` supprime la session courante.
+- Un changement de mot de passe, ou la désactivation d'un compte (`is_active = false`), supprime toutes les sessions de l'utilisateur.
+
+### Mots de passe
+
+- Hachage bcrypt, coût 12, via pgcrypto :
+  - écriture : `crypt($mot_de_passe, gen_salt('bf', 12))`
+  - vérification : `password_hash = crypt($mot_de_passe, password_hash)`
+- Aucun mot de passe en clair dans les journaux ni dans les réponses.
+
+### Actions
+
+| Action | Payload entrée | Payload sortie |
+|---|---|---|
+| `auth.login` | `username` (string), `password` (string) | `token`, `expires_at` (ISO 8601 UTC), `user` |
+| `auth.logout` | — | `{}` |
+| `auth.me` | — | `user` |
+
+Objet `user` : `id`, `username`, `role` (`STUDENT`, `AGENT` ou `ADMIN`), `full_name`, `service_id` (ou `null`).
+
+`auth.login` renvoie le même message d'erreur que le nom d'utilisateur soit inconnu ou que le mot de passe soit faux.
+
+### Erreurs d'authentification
+
+| Code | Cas |
+|---|---|
+| `AUTH_REQUIRED` | Action protégée sans `token` |
+| `AUTH_INVALID` | Jeton inconnu ou expiré ; identifiants incorrects à `auth.login` |
+| `FORBIDDEN` | Jeton valide, rôle insuffisant pour l'action |
+
+### Vérification côté serveur
+
+Le routeur résout le jeton avant d'appeler le handler, qui reçoit un `AuthUser {id, role, serviceId}`. Les actions sans authentification (`auth.login`) ne reçoivent pas de jeton vérifié.
+
+## Demandes administratives (`requests.*`)
+
+Les actions `requests.*` exigent un `token`. Le détail des payloads, des transitions et de la visibilité est dans `docs/requests.md`.
+
+| Action | Rôle | Effet |
+|---|---|---|
+| `requests.create` | STUDENT | Crée une demande `SUBMITTED` |
+| `requests.list_mine` | STUDENT | Liste ses propres demandes |
+| `requests.list_service` | AGENT | Liste les demandes de son service |
+| `requests.get` | STUDENT propriétaire ou AGENT du service | Lit une demande ; `NOT_FOUND` si hors de portée |
+| `requests.transition` | AGENT du service | Change le statut selon la table des transitions |
+| `requests.respond` | STUDENT propriétaire | Répond à `NEEDS_INFO` et repasse la demande en `IN_REVIEW` |
+
+## Propriété des tables
+
+- `users`, `sessions`, `services` : responsable Abdourahim.
+- `request_types`, `requests`, `request_history` : responsable Vick. Elles référencent `users(id)`.
 
 ## 8. Sécurité
 
