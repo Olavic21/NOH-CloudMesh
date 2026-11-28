@@ -157,3 +157,53 @@ Les types supplémentaires seront ajoutés après validation des écrans de l'ap
 ## 11. Évolutions proposées (hors v1)
 
 Le plan de travail du chef d'équipe décrit une enveloppe plus riche (champ `v`, `type` de type `request`/`response`/`event`, `action` séparé, jeton dans chaque requête). Elle n'est **pas** retenue en v1 : elle n'a pas été validée par l'équipe. Elle pourra faire l'objet d'une version 2 après décision du chef d'équipe.
+## Authentification (protocole v1)
+
+### Jeton
+
+- Toute action sauf `auth.login` porte un champ `token` (string) au niveau de l'enveloppe.
+- Le jeton est généré par le serveur : 32 octets aléatoires (`Random.secure()`), encodés en base64url.
+- Le serveur ne stocke que le haché SHA-256 (hex) du jeton, table `sessions.token_hash`.
+- Durée de validité : 12 heures (`sessions.expires_at`). Vérifiée à chaque requête.
+- `auth.logout` supprime la session courante.
+- Un changement de mot de passe, ou la désactivation d'un compte (`is_active = false`), supprime toutes les sessions de l'utilisateur.
+
+### Mots de passe
+
+- Hachage bcrypt, coût 12, via pgcrypto :
+  - écriture : `crypt($mot_de_passe, gen_salt('bf', 12))`
+  - vérification : `password_hash = crypt($mot_de_passe, password_hash)`
+- Aucun mot de passe en clair dans les journaux ni dans les réponses.
+
+### Actions
+
+| Action | Payload entrée | Payload sortie |
+|---|---|---|
+| `auth.login` | `username` (string), `password` (string) | `token`, `expires_at` (ISO 8601 UTC), `user` |
+| `auth.logout` | — | `{}` |
+| `auth.me` | — | `user` |
+
+Objet `user` : `id`, `username`, `role` (`STUDENT`, `AGENT` ou `ADMIN`), `full_name`, `service_id` (ou `null`).
+
+`auth.login` retourne le même message d'erreur que le nom d'utilisateur soit inconnu ou que le mot de passe soit faux.
+
+### Erreurs d'authentification
+
+| Code | Cas |
+|---|---|
+| `AUTH_REQUIRED` | Action protégée sans `token` |
+| `AUTH_INVALID` | Jeton inconnu ou expiré ; identifiants incorrects à `auth.login` |
+| `FORBIDDEN` | Jeton valide, rôle insuffisant pour l'action |
+
+### Vérification côté serveur
+
+Le routeur résout le jeton avant d'appeler le handler. Le handler reçoit un `AuthUser {id, role, serviceId}`. Les actions déclarées sans authentification (`auth.login`) ne reçoivent pas de jeton vérifié.
+
+### Propriété
+
+- Schéma `users`, `sessions`, `services` : responsable Abdourahim.
+- Tables `request_types`, `requests`, `request_history` : responsable Vick. Elles référencent `users(id)` et `services`.
+
+### Statut
+
+Proposition à valider : relecture par les trois membres de l'équipe (règle R5), puis fusion.
