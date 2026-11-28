@@ -1,17 +1,13 @@
-/// Utilisateur authentifié. Fourni par le module d'authentification.
-class AuthUser {
-  const AuthUser({
-    required this.id,
-    required this.role,
-    this.service,
-  });
+/// Utilisateur authentifié, résolu à partir du jeton par le routeur.
+final class AuthUser {
+  const AuthUser({required this.id, required this.role, this.service});
 
   final int id;
 
-  /// 'STUDENT' ou 'AGENT'.
+  /// STUDENT, AGENT ou ADMIN (valeurs de docs/protocole.md).
   final String role;
 
-  /// Service de l'agent, null pour un étudiant.
+  /// Code du service de l'agent (ex. SCOLARITE). Null pour les autres rôles.
   final String? service;
 
   bool get isStudent => role == 'STUDENT';

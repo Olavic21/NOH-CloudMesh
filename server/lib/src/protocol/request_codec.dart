@@ -3,22 +3,11 @@ import 'dart:convert';
 import 'package:noh_server/src/protocol/error_codes.dart';
 import 'package:noh_server/src/protocol/request.dart';
 
-/// Transforme une ligne reçue (sans LF) en requête validée, ou en erreur.
-/// Ne lève jamais d'exception : toute anomalie devient un [DecodeFailure].
+/// Décode une ligne reçue. Ne lève jamais d'exception.
 DecodeResult decodeRequest(List<int> line) {
-  final String text;
-  try {
-    text = utf8.decode(line);
-  } on FormatException {
-    return const DecodeFailure(
-      code: ErrorCode.badRequest,
-      message: 'Encodage UTF-8 invalide',
-    );
-  }
-
   final Object? json;
   try {
-    json = jsonDecode(text);
+    json = jsonDecode(utf8.decode(line));
   } on FormatException {
     return const DecodeFailure(
       code: ErrorCode.badRequest,
@@ -29,41 +18,51 @@ DecodeResult decodeRequest(List<int> line) {
   if (json is! Map<String, Object?>) {
     return const DecodeFailure(
       code: ErrorCode.badRequest,
-      message: 'Le message doit être un objet JSON',
+      message: 'Une requête doit être un objet JSON',
     );
   }
 
-  final rawId = json['id'];
-  if (rawId is! int) {
+  final id = json['id'];
+  if (id is! int) {
     return const DecodeFailure(
       code: ErrorCode.badRequest,
-      message: 'Champ id manquant ou invalide',
+      message: 'Champ « id » entier obligatoire',
     );
   }
-  final id = rawId;
 
   final type = json['type'];
   if (type is! String || type.isEmpty) {
     return DecodeFailure(
       id: id,
       code: ErrorCode.badRequest,
-      message: 'Champ type manquant ou invalide',
+      message: 'Champ « type » obligatoire',
     );
   }
 
   final rawPayload = json['payload'];
-  final Map<String, Object?> payload;
-  if (rawPayload == null) {
-    payload = const {};
-  } else if (rawPayload is Map<String, Object?>) {
-    payload = rawPayload;
-  } else {
+  if (rawPayload != null && rawPayload is! Map<String, Object?>) {
     return DecodeFailure(
       id: id,
       code: ErrorCode.badRequest,
-      message: 'Champ payload invalide',
+      message: 'Champ « payload » doit être un objet',
     );
   }
 
-  return DecodedRequest(Request(id: id, type: type, payload: payload));
+  final token = json['token'];
+  if (token != null && token is! String) {
+    return DecodeFailure(
+      id: id,
+      code: ErrorCode.badRequest,
+      message: 'Champ « token » doit être une chaîne',
+    );
+  }
+
+  return DecodedRequest(
+    Request(
+      id: id,
+      type: type,
+      payload: (rawPayload as Map<String, Object?>?) ?? const {},
+      token: token as String?,
+    ),
+  );
 }

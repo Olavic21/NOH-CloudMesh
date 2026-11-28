@@ -1,14 +1,18 @@
-/// Requête validée, conforme au protocole v1 : {id, type, payload}.
-class Request {
+/// Requête décodée, protocole v1 (docs/protocole.md).
+final class Request {
   const Request({
     required this.id,
     required this.type,
-    required this.payload,
+    this.payload = const {},
+    this.token,
   });
 
   final int id;
   final String type;
   final Map<String, Object?> payload;
+
+  /// Jeton de session. Absent pour auth.login.
+  final String? token;
 }
 
 /// Résultat du décodage d'une ligne reçue.
@@ -22,13 +26,8 @@ final class DecodedRequest extends DecodeResult {
   final Request request;
 }
 
-/// Ligne rejetée. [id] est renseigné seulement s'il a pu être lu.
 final class DecodeFailure extends DecodeResult {
-  const DecodeFailure({
-    this.id,
-    required this.code,
-    required this.message,
-  });
+  const DecodeFailure({this.id, required this.code, required this.message});
 
   final int? id;
   final String code;
