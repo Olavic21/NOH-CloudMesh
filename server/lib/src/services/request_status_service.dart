@@ -82,4 +82,62 @@ class RequestStatusService {
       };
     });
   }
+
+  /// Réponse de l'étudiant à une demande d'information : NEEDS_INFO vers IN_REVIEW.
+  Future<Map<String, Object?>> respond({
+    required AuthUser actor,
+    required int requestId,
+    required String comment,
+  }) async {
+    if (!actor.isStudent) {
+      throw ServiceException(ErrorCode.forbidden, 'Réservé aux étudiants');
+    }
+
+    final trimmed = comment.trim();
+    if (trimmed.isEmpty) {
+      throw ServiceException(
+        ErrorCode.badRequest,
+        'La réponse ne peut pas être vide',
+      );
+    }
+
+    return _db.runInTransaction((session) async {
+      final rows = await session.execute(
+        'SELECT id, status FROM requests '
+        'WHERE id = \$1 AND student_id = \$2 FOR UPDATE',
+        parameters: [requestId, actor.id],
+      );
+      if (rows.isEmpty) {
+        throw ServiceException(ErrorCode.notFound, 'Demande introuvable');
+      }
+
+      final from = rows.first[1] as String;
+      if (from != 'NEEDS_INFO') {
+        throw ServiceException(
+          ErrorCode.invalidTransition,
+          "Aucune demande d'information en attente",
+        );
+      }
+
+      final updated = await session.execute(
+        'UPDATE requests SET status = \$2, updated_at = now() '
+        'WHERE id = \$1 RETURNING id, status, updated_at',
+        parameters: [requestId, 'IN_REVIEW'],
+      );
+
+      await session.execute(
+        'INSERT INTO request_history '
+        '(request_id, from_status, to_status, actor_id, comment) '
+        'VALUES (\$1, \$2, \$3, \$4, \$5)',
+        parameters: [requestId, from, 'IN_REVIEW', actor.id, trimmed],
+      );
+
+      final row = updated.first.toColumnMap();
+      return {
+        'id': row['id'],
+        'status': row['status'],
+        'updated_at': (row['updated_at'] as DateTime).toUtc().toIso8601String(),
+      };
+    });
+  }
 }

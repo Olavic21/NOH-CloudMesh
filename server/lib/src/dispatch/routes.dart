@@ -69,6 +69,13 @@ void _registerRequests(Router router, Database db) {
       comment: _optionalString(request.payload, 'comment'),
     );
   });
+  router.registerAuthenticated('requests.respond', (request, user) async {
+    return statuses.respond(
+      actor: user,
+      requestId: _requiredInt(request.payload, 'id'),
+      comment: _requiredString(request.payload, 'comment'),
+    );
+  });
 }
 
 String _requiredString(Map<String, Object?> payload, String key) {
