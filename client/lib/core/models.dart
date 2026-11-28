@@ -1,5 +1,6 @@
 /// Modèles de l'application, construits à partir des réponses du serveur (protocole v1).
-
+/// Modèles de l'application, construits à partir des réponses du serveur (protocole v1).
+library;
 class Session {
   const Session({required this.token, required this.user});
 

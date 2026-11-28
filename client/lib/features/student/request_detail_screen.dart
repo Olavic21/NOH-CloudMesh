@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-
+import 'package:client/core/attachment_file.dart';
 import 'package:client/core/api.dart';
 import 'package:client/core/format.dart';
 import 'package:client/core/models.dart';
@@ -121,7 +121,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                   _formulaireReponse(),
                   const SizedBox(height: 12),
                 ],
-                _pieces(detail.attachments),
+                _pieces(detail.item, detail.attachments),
                 const SizedBox(height: 12),
                 _chronologie(detail.history),
               ],
@@ -218,7 +218,11 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     );
   }
 
-  Widget _pieces(List<Attachment> pieces) {
+   Widget _pieces(RequestItem item, List<Attachment> pieces) {
+    final ouverte = item.status == 'SUBMITTED' ||
+        item.status == 'IN_REVIEW' ||
+        item.status == 'NEEDS_INFO';
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -243,10 +247,62 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                   title: Text(piece.fileName),
                   subtitle: Text(formatSize(piece.sizeBytes)),
                 ),
+            if (ouverte) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _envoi ? null : _ajouterPiece,
+                icon: const Icon(Icons.upload_file),
+                label: const Text('Ajouter une pièce'),
+              ),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _ajouterPiece() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final resultat = await pickFiles();
+    if (!mounted) return;
+
+    if (resultat.rejected.isNotEmpty) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Fichiers ignorés (format ou taille) : '
+            '${resultat.rejected.join(', ')}',
+          ),
+        ),
+      );
+    }
+    if (resultat.accepted.isEmpty) return;
+
+    setState(() => _envoi = true);
+    try {
+      for (final piece in resultat.accepted) {
+        await widget.api.attach(
+          widget.session.token,
+          requestId: widget.requestId,
+          fileName: piece.name,
+          contentType: piece.contentType,
+          bytes: piece.bytes,
+        );
+      }
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Pièce(s) ajoutée(s).')),
+      );
+      _recharger();
+    } on ApiException catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _envoi = false);
+      }
+    }
   }
 
   Widget _chronologie(List<HistoryEntry> historique) {
