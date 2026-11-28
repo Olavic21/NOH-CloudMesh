@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:client/core/api.dart';
 import 'package:client/core/models.dart';
 import 'package:client/core/protocol_client.dart';
+import 'package:client/features/agent/agent_shell.dart';
 import 'package:client/features/auth/login_screen.dart';
-import 'package:client/features/common/profile_screen.dart';
 import 'package:client/features/student/student_shell.dart';
 import 'package:client/ui/app_theme.dart';
 
@@ -65,7 +65,11 @@ class _NohAppState extends State<NohApp> {
         onLogout: _deconnecter,
       );
     } else {
-      accueil = _EspaceAgentBientot(onLogout: _deconnecter, session: session);
+      accueil = AgentShell(
+        api: _api,
+        session: session,
+        onLogout: _deconnecter,
+      );
     }
 
     return MaterialApp(
@@ -73,32 +77,6 @@ class _NohAppState extends State<NohApp> {
       debugShowCheckedModeBanner: false,
       theme: nohTheme(),
       home: accueil,
-    );
-  }
-}
-
-/// Placeholder de l'espace agent, réalisé à l'étape suivante.
-class _EspaceAgentBientot extends StatelessWidget {
-  const _EspaceAgentBientot({required this.session, required this.onLogout});
-
-  final Session session;
-  final Future<void> Function() onLogout;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Espace agent')),
-      body: Column(
-        children: [
-          const Expanded(
-            child: Center(child: Text('L\'espace agent arrive à l\'étape suivante.')),
-          ),
-          SizedBox(
-            height: 300,
-            child: ProfileScreen(session: session, onLogout: onLogout),
-          ),
-        ],
-      ),
     );
   }
 }

@@ -112,4 +112,41 @@ class NohApi {
   }
 
   void dispose() => _client.dispose();
+    Future<List<RequestItem>> serviceRequests(String token) async {
+    final data = await _client.call(
+      'requests.list_service',
+      token: token,
+      payload: {'limit': 100},
+    );
+    return [
+      for (final item in data['requests'] as List)
+        RequestItem.fromJson(item as Map<String, dynamic>),
+    ];
+  }
+
+  Future<void> transitionRequest(
+    String token,
+    int requestId,
+    String toStatus, {
+    String? comment,
+  }) async {
+    await _client.call(
+      'requests.transition',
+      token: token,
+      payload: {
+        'id': requestId,
+        'to_status': toStatus,
+        if (comment != null) 'comment': comment,
+      },
+    );
+  }
+
+  Future<Uint8List> downloadAttachment(String token, int attachmentId) async {
+    final data = await _client.call(
+      'requests.download_attachment',
+      token: token,
+      payload: {'id': attachmentId},
+    );
+    return base64Decode(data['data'] as String);
+  }
 }
