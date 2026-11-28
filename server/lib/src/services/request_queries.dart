@@ -24,9 +24,11 @@ class RequestQueries {
     'REJECTED',
   };
 
-  static const _columns =
+   static const _columns =
       'id, reference, request_type, description, status, service, '
-      'created_at, updated_at';
+      'created_at, updated_at, '
+      '(SELECT full_name FROM users WHERE users.id = requests.student_id) '
+      'AS student_name';
 
   /// Demandes de l'étudiant connecté, les plus récentes d'abord.
   Future<List<Map<String, Object?>>> listMine(
@@ -121,7 +123,7 @@ class RequestQueries {
     }
   }
 
-  Map<String, Object?> _toPayload(ResultRow row) {
+   Map<String, Object?> _toPayload(ResultRow row) {
     final column = row.toColumnMap();
     return {
       'id': column['id'],
@@ -130,6 +132,7 @@ class RequestQueries {
       'description': column['description'],
       'status': column['status'],
       'service': column['service'],
+      'student': column['student_name'],
       'created_at':
           (column['created_at'] as DateTime).toUtc().toIso8601String(),
       'updated_at':
