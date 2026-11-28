@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'package:client/core/api.dart';
 import 'package:client/core/models.dart';
-import 'package:client/core/protocol_client.dart';
 import 'package:client/features/agent/agent_detail_screen.dart';
 import 'package:client/ui/widgets.dart';
 

@@ -325,6 +325,7 @@ class _AgentDetailScreenState extends State<AgentDetailScreen> {
               style: const TextStyle(color: NohColors.muted),
             ),
             const Divider(height: 24),
+            if (item.student != null) Text('Étudiant : ${item.student}'),
             Text('Service : ${serviceLabel(item.service)}'),
             Text('Déposée le ${formatDateTime(item.createdAt)}'),
             const SizedBox(height: 8),

@@ -114,6 +114,7 @@ class RequestItem {
     required this.service,
     required this.createdAt,
     this.updatedAt,
+    this.student,
   });
 
   factory RequestItem.fromJson(Map<String, dynamic> json) => RequestItem(
@@ -127,6 +128,7 @@ class RequestItem {
         updatedAt: json['updated_at'] == null
             ? null
             : DateTime.parse(json['updated_at'] as String),
+                  student: json['student'] as String?,
       );
 
   final int id;
@@ -137,6 +139,7 @@ class RequestItem {
   final String service;
   final DateTime createdAt;
   final DateTime? updatedAt;
+  final String? student;
 }
 
 class HistoryEntry {
