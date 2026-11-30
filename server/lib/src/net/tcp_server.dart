@@ -82,12 +82,16 @@ class TcpServer {
 
   /// Traite un message reçu d'un client.
   Future<void> _handleMessage(Socket socket, List<int> messageBytes) async {
+    String? requestId;
     try {
       // Décoder le message JSON
       final jsonString = utf8.decode(messageBytes);
       final json = jsonDecode(jsonString) as Map<String, dynamic>;
 
       print('Received: $jsonString');
+
+      // Extraire le request_id tôt pour les réponses d'erreur
+      requestId = json['request_id'] as String?;
 
       // Parser la requête
       final request = Request.fromJson(json);
@@ -101,7 +105,7 @@ class TcpServer {
       print('Error handling message: $e');
       print('StackTrace: $stackTrace');
       final errorResponse = Response.error(
-        'error-${DateTime.now().millisecondsSinceEpoch}',
+        requestId ?? 'error-${DateTime.now().millisecondsSinceEpoch}',
         'Invalid request format: $e',
       );
       _sendResponse(socket, errorResponse);

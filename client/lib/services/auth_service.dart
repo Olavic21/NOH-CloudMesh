@@ -1,6 +1,7 @@
 /// Service d'authentification côté client.
 library;
 
+import 'dart:io';
 import 'dart:math';
 
 import 'package:noh_common/models.dart';
@@ -14,7 +15,12 @@ class AuthService {
   static final AuthService _instance = AuthService._();
   static AuthService get instance => _instance;
 
-  final TcpClient _tcpClient = TcpClient(host: 'localhost', port: 4000);
+  // Sur émulateur Android, 10.0.2.2 pointe vers le localhost du PC hôte.
+  // Sur desktop/autres, on utilise localhost directement.
+  static String get _host =>
+      Platform.isAndroid ? '10.0.2.2' : 'localhost';
+
+  final TcpClient _tcpClient = TcpClient(host: _host, port: 4000);
 
   /// État de connexion.
   bool get isConnected => _tcpClient.isConnected;

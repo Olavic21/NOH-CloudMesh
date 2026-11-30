@@ -73,3 +73,6 @@ $RECYCLE.BIN/
 # --- Fichiers de cache et temporaires ---
 .cache/
 *.bak
+# Fichiers de log
+*_log.txt
+server_log.txt
