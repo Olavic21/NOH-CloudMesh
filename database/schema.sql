@@ -4,6 +4,15 @@
 -- Extension pour le hachage bcrypt (nécessite l'installation de l'extension pgcrypto)
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
+-- Table des services (pour les agents)
+-- Doit être créée avant users car users.service_id la référence
+CREATE TABLE IF NOT EXISTS services (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) UNIQUE NOT NULL,
+    description TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Table des utilisateurs
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
@@ -15,14 +24,6 @@ CREATE TABLE IF NOT EXISTS users (
     service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- Table des services (pour les agents)
-CREATE TABLE IF NOT EXISTS services (
-    id SERIAL PRIMARY KEY,
-    name VARCHAR(100) UNIQUE NOT NULL,
-    description TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Table des sessions
@@ -65,12 +66,12 @@ INSERT INTO services (name, description) VALUES
 ON CONFLICT (name) DO NOTHING;
 
 -- Utilisateur administrateur par défaut (mot de passe: admin123)
--- Le hash est généré avec bcrypt
+-- Le hash est généré avec SHA-256 (identique à AuthService.hashPassword)
 INSERT INTO users (username, email, password_hash, role, full_name)
 VALUES (
     'admin',
     'admin@noh.edu',
-    '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5NU7qvq7yq2eS',
+    '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',
     'ADMIN',
     'Administrateur Système'
 ) ON CONFLICT (username) DO NOTHING;

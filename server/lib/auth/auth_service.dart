@@ -18,7 +18,7 @@ class AuthService {
 
   final DatabaseService _db = DatabaseService.instance;
 
-  /// Hash un mot de passe avec bcrypt.
+  /// Hash un mot de passe avec SHA-256.
   ///
   /// Note: Pour l'instant, on utilise SHA-256 car bcrypt nécessite
   /// une dépendance supplémentaire. On migrera vers bcrypt plus tard.
@@ -51,8 +51,8 @@ class AuthService {
     // 1. Chercher l'utilisateur par username
     final userResult = await _db.queryOne(
       'SELECT id, username, email, role, full_name, service_id, password_hash '
-      'FROM users WHERE username = ?',
-      [username],
+      'FROM users WHERE username = @username',
+      parameters: {'username': username},
     );
 
     if (userResult == null) {
@@ -73,15 +73,16 @@ class AuthService {
     final now = DateTime.now();
     final expiresAt = now.add(const Duration(hours: 24));
 
-    final sessionId = await _db.insert(
-      'INSERT INTO sessions (user_id, token, created_at, expires_at) '
-      'VALUES (?, ?, ?, ?)',
-      [userId, token, now.toIso8601String(), expiresAt.toIso8601String()],
-    );
-
     final sessionResult = await _db.queryOne(
-      'SELECT id, user_id, token, created_at, expires_at FROM sessions WHERE id = ?',
-      [sessionId],
+      'INSERT INTO sessions (user_id, token, created_at, expires_at) '
+      'VALUES (@user_id, @token, @created_at, @expires_at) '
+      'RETURNING id, user_id, token, created_at, expires_at',
+      parameters: {
+        'user_id': userId,
+        'token': token,
+        'created_at': now,
+        'expires_at': expiresAt,
+      },
     );
 
     if (sessionResult == null) {
@@ -89,7 +90,7 @@ class AuthService {
       return null;
     }
 
-    print('User logged in: $username, session created: $sessionId');
+    print('User logged in: $username, session created: ${sessionResult['id']}');
 
     return Session.fromPostgresRow(sessionResult);
   }
@@ -98,8 +99,8 @@ class AuthService {
   Future<User?> getUserById(int userId) async {
     final result = await _db.queryOne(
       'SELECT id, username, email, role, full_name, service_id, created_at '
-      'FROM users WHERE id = ?',
-      [userId],
+      'FROM users WHERE id = @user_id',
+      parameters: {'user_id': userId},
     );
 
     if (result == null) return null;
@@ -110,8 +111,8 @@ class AuthService {
   /// Récupère un utilisateur par son jeton de session.
   Future<User?> getUserByToken(String token) async {
     final sessionResult = await _db.queryOne(
-      'SELECT user_id, expires_at FROM sessions WHERE token = ?',
-      [token],
+      'SELECT user_id, expires_at FROM sessions WHERE token = @token',
+      parameters: {'token': token},
     );
 
     if (sessionResult == null) {
@@ -119,14 +120,11 @@ class AuthService {
       return null;
     }
 
-    // Vérifier l'expiration
-    final expiresAtStr = sessionResult['expires_at'] as String?;
-    if (expiresAtStr != null) {
-      final expiresAt = DateTime.parse(expiresAtStr);
-      if (DateTime.now().isAfter(expiresAt)) {
-        print('Session expired');
-        return null;
-      }
+    // Vérifier l'expiration (PostgreSQL retourne un DateTime)
+    final expiresAt = _parseDate(sessionResult['expires_at']);
+    if (expiresAt != null && DateTime.now().isAfter(expiresAt)) {
+      print('Session expired');
+      return null;
     }
 
     final userId = sessionResult['user_id'] as int;
@@ -136,8 +134,8 @@ class AuthService {
   /// Déconnecte une session (supprime le jeton).
   Future<bool> logout(String token) async {
     final deleted = await _db.executeUpdate(
-      'DELETE FROM sessions WHERE token = ?',
-      [token],
+      'DELETE FROM sessions WHERE token = @token',
+      parameters: {'token': token},
     );
 
     print('Logout: $deleted session(s) deleted');
@@ -156,16 +154,19 @@ class AuthService {
     final passwordHash = hashPassword(password);
     final now = DateTime.now();
 
-    final userId = await _db.insert(
-      'INSERT INTO users (username, email, password_hash, role, full_name, service_id, created_at) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [username, email, passwordHash, role.value, fullName, serviceId, now.toIso8601String()],
-    );
-
     final result = await _db.queryOne(
-      'SELECT id, username, email, role, full_name, service_id, created_at '
-      'FROM users WHERE id = ?',
-      [userId],
+      'INSERT INTO users (username, email, password_hash, role, full_name, service_id, created_at) '
+      'VALUES (@username, @email, @password_hash, @role, @full_name, @service_id, @created_at) '
+      'RETURNING id, username, email, role, full_name, service_id, created_at',
+      parameters: {
+        'username': username,
+        'email': email,
+        'password_hash': passwordHash,
+        'role': role.value,
+        'full_name': fullName,
+        'service_id': serviceId,
+        'created_at': now,
+      },
     );
 
     if (result == null) {
@@ -197,45 +198,34 @@ class AuthService {
     String? fullName,
     int? serviceId,
   }) async {
-    // Construire la requête UPDATE dynamiquement
+    // Construire la requête UPDATE dynamiquement avec paramètres nommés
     final updates = <String>[];
-    final params = <Object?>[];
+    final params = <String, dynamic>{};
+    var i = 0;
 
-    if (username != null) {
-      updates.add('username = ?');
-      params.add(username);
+    void addUpdate(String column, dynamic value) {
+      final paramName = 'p$i';
+      updates.add('$column = @$paramName');
+      params[paramName] = value;
+      i++;
     }
-    if (email != null) {
-      updates.add('email = ?');
-      params.add(email);
-    }
-    if (password != null) {
-      updates.add('password_hash = ?');
-      params.add(hashPassword(password));
-    }
-    if (role != null) {
-      updates.add('role = ?');
-      params.add(role.value);
-    }
-    if (fullName != null) {
-      updates.add('full_name = ?');
-      params.add(fullName);
-    }
-    if (serviceId != null) {
-      updates.add('service_id = ?');
-      params.add(serviceId);
-    }
+
+    if (username != null) addUpdate('username', username);
+    if (email != null) addUpdate('email', email);
+    if (password != null) addUpdate('password_hash', hashPassword(password));
+    if (role != null) addUpdate('role', role.value);
+    if (fullName != null) addUpdate('full_name', fullName);
+    if (serviceId != null) addUpdate('service_id', serviceId);
 
     if (updates.isEmpty) {
       return await getUserById(userId);
     }
 
-    updates.add('updated_at = ?');
-    params.add(DateTime.now().toIso8601String());
-    params.add(userId);
+    addUpdate('updated_at', DateTime.now());
+    params['user_id'] = userId;
 
-    final query = 'UPDATE users SET ${updates.join(', ')} WHERE id = ?';
-    await _db.executeUpdate(query, params);
+    final query = 'UPDATE users SET ${updates.join(', ')} WHERE id = @user_id';
+    await _db.executeUpdate(query, parameters: params);
 
     return await getUserById(userId);
   }
@@ -243,11 +233,22 @@ class AuthService {
   /// Supprime un utilisateur (pour l'administration).
   Future<bool> deleteUser(int userId) async {
     final deleted = await _db.executeUpdate(
-      'DELETE FROM users WHERE id = ?',
-      [userId],
+      'DELETE FROM users WHERE id = @user_id',
+      parameters: {'user_id': userId},
     );
 
     print('User deleted: $userId ($deleted rows affected)');
     return deleted > 0;
+  }
+
+  /// Parse une date depuis une valeur de base de données.
+  ///
+  /// Gère les cas où la valeur est un DateTime (PostgreSQL)
+  /// ou une String ISO8601.
+  DateTime? _parseDate(dynamic value) {
+    if (value == null) return null;
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.parse(value);
+    return null;
   }
 }

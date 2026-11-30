@@ -1,111 +1,106 @@
-/// Service de connexion à la base de données SQLite.
+/// Service de connexion à la base de données PostgreSQL.
 library;
 
-import 'dart:io';
+import 'package:postgres/postgres.dart';
 
-import 'package:sqlite3/sqlite3.dart';
-
-/// Service singleton pour la connexion SQLite.
+/// Service singleton pour la connexion PostgreSQL.
 class DatabaseService {
   DatabaseService._();
 
   static final DatabaseService _instance = DatabaseService._();
   static DatabaseService get instance => _instance;
 
-  Database? _db;
+  Connection? _connection;
 
-  /// Base de données active.
-  Database get db {
-    if (_db == null) {
+  /// Connexion active à la base de données.
+  Connection get connection {
+    if (_connection == null) {
       throw StateError('Database not connected. Call connect() first.');
     }
-    return _db!;
+    return _connection!;
   }
 
   /// État de la connexion.
-  bool get isConnected => _db != null;
+  bool get isConnected => _connection != null && _connection!.isOpen;
 
-  /// Connecte à la base de données SQLite.
+  /// Connecte à la base de données PostgreSQL.
   ///
-  /// Crée le fichier de base de données s'il n'existe pas.
-  Future<void> connect({String path = 'noh_cloudmesh.db'}) async {
+  /// Les paramètres peuvent être surchargés via des arguments.
+  Future<void> connect({
+    String? host,
+    int? port,
+    String? database,
+    String? username,
+    String? password,
+  }) async {
     if (isConnected) {
       return;
     }
 
-    _db = sqlite3.open(path);
-    print('Connected to SQLite database: $path');
+    _connection = await Connection.open(
+      Endpoint(
+        host: host ?? 'localhost',
+        port: port ?? 5432,
+        database: database ?? 'noh_cloudmesh',
+        username: username ?? 'noh',
+        password: password ?? 'noh123',
+      ),
+      settings: ConnectionSettings(sslMode: SslMode.disable),
+    );
 
-    // Exécuter le schéma si la base est vide
-    await _initializeSchema();
-  }
-
-  /// Initialise le schéma de la base de données.
-  Future<void> _initializeSchema() async {
-    final schemaFile = File('../database/schema_sqlite.sql');
-    if (await schemaFile.exists()) {
-      final schema = await schemaFile.readAsString();
-      db.execute(schema);
-      print('Schema initialized');
-    } else {
-      print('Warning: schema_sqlite.sql not found');
-    }
+    print('Connected to PostgreSQL database: ${database ?? 'noh_cloudmesh'}');
   }
 
   /// Ferme la connexion à la base de données.
   Future<void> close() async {
-    if (_db != null) {
-      _db!.dispose();
-      _db = null;
+    if (_connection != null && _connection!.isOpen) {
+      await _connection!.close();
+      _connection = null;
       print('Database connection closed.');
     }
   }
 
-  /// Exécute une requête SQL et retourne les résultats.
-  Future<ResultSet> execute(String query, [List<Object?>? parameters]) async {
+  /// Exécute une requête SQL et retourne le résultat brut.
+  ///
+  /// Les paramètres nommés utilisent la syntaxe @nom dans la requête.
+  /// Sql.named est requis par le package postgres pour les Maps de paramètres.
+  Future<Result> execute(
+    String query, {
+    Map<String, dynamic>? parameters,
+  }) async {
     if (!isConnected) {
       throw StateError('Database not connected.');
     }
 
-    return db.select(query, parameters ?? []);
+    final sql = parameters != null ? Sql.named(query) : query;
+    return await connection.execute(sql, parameters: parameters);
   }
 
   /// Exécute une requête SQL et retourne la première ligne.
   Future<Map<String, dynamic>?> queryOne(
-    String query, [
-    List<Object?>? parameters,
-  ]) async {
-    final result = await execute(query, parameters);
+    String query, {
+    Map<String, dynamic>? parameters,
+  }) async {
+    final result = await execute(query, parameters: parameters);
     if (result.isEmpty) return null;
-    return result.first;
+    return result.first.toColumnMap();
   }
 
   /// Exécute une requête SQL et retourne toutes les lignes.
   Future<List<Map<String, dynamic>>> queryAll(
-    String query, [
-    List<Object?>? parameters,
-  ]) async {
-    final result = await execute(query, parameters);
-    return result.map((row) => Map<String, dynamic>.from(row)).toList();
-  }
-
-  /// Exécute une requête INSERT et retourne l'ID inséré.
-  Future<int> insert(String query, [List<Object?>? parameters]) async {
-    if (!isConnected) {
-      throw StateError('Database not connected.');
-    }
-
-    db.execute(query, parameters ?? []);
-    return db.lastInsertRowId;
+    String query, {
+    Map<String, dynamic>? parameters,
+  }) async {
+    final result = await execute(query, parameters: parameters);
+    return result.map((row) => row.toColumnMap()).toList();
   }
 
   /// Exécute une requête UPDATE ou DELETE et retourne le nombre de lignes affectées.
-  Future<int> executeUpdate(String query, [List<Object?>? parameters]) async {
-    if (!isConnected) {
-      throw StateError('Database not connected.');
-    }
-
-    db.execute(query, parameters ?? []);
-    return db.updatedRows;
+  Future<int> executeUpdate(
+    String query, {
+    Map<String, dynamic>? parameters,
+  }) async {
+    final result = await execute(query, parameters: parameters);
+    return result.affectedRows;
   }
 }

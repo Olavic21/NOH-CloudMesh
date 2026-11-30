@@ -25,7 +25,7 @@ class TcpServer {
 
   /// Démarre le serveur TCP.
   Future<void> start() async {
-    // Connecter à la base de données SQLite
+    // Connecter à la base de données PostgreSQL
     await DatabaseService.instance.connect();
 
     // Lier le serveur sur le port spécifié
