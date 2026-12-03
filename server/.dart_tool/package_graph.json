@@ -6,7 +6,11 @@
     {
       "name": "noh_server",
       "version": "0.1.0",
-      "dependencies": [],
+      "dependencies": [
+        "crypto",
+        "noh_common",
+        "postgres"
+      ],
       "devDependencies": [
         "test"
       ]
@@ -41,6 +45,31 @@
         "webkit_inspection_protocol",
         "yaml"
       ]
+    },
+    {
+      "name": "crypto",
+      "version": "3.0.8",
+      "dependencies": []
+    },
+    {
+      "name": "postgres",
+      "version": "3.7.0",
+      "dependencies": [
+        "async",
+        "buffer",
+        "charcode",
+        "collection",
+        "crypto",
+        "meta",
+        "pool",
+        "stack_trace",
+        "stream_channel"
+      ]
+    },
+    {
+      "name": "noh_common",
+      "version": "0.1.0",
+      "dependencies": []
     },
     {
       "name": "yaml",
@@ -292,6 +321,21 @@
       ]
     },
     {
+      "name": "meta",
+      "version": "1.19.0",
+      "dependencies": []
+    },
+    {
+      "name": "charcode",
+      "version": "1.4.0",
+      "dependencies": []
+    },
+    {
+      "name": "buffer",
+      "version": "1.2.3",
+      "dependencies": []
+    },
+    {
       "name": "string_scanner",
       "version": "1.4.1",
       "dependencies": [
@@ -316,11 +360,6 @@
       "dependencies": []
     },
     {
-      "name": "crypto",
-      "version": "3.0.8",
-      "dependencies": []
-    },
-    {
       "name": "vm_service",
       "version": "15.4.0",
       "dependencies": []
@@ -340,11 +379,6 @@
         "source_maps",
         "stack_trace"
       ]
-    },
-    {
-      "name": "meta",
-      "version": "1.19.0",
-      "dependencies": []
     },
     {
       "name": "glob",
