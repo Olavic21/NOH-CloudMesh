@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:noh_common/framing.dart';
@@ -36,7 +37,7 @@ class TcpClient {
     }
 
     _socket = await Socket.connect(host, port);
-    print('Connected to server at $host:$port');
+    developer.log('Connected to server at $host:$port');
 
     // Écouter les données entrantes
     _socket!.listen(
@@ -51,7 +52,7 @@ class TcpClient {
     _socket?.close();
     _socket = null;
     _framer.reset();
-    print('Disconnected from server');
+    developer.log('Disconnected from server');
   }
 
   /// Envoie une requête au serveur et retourne la réponse.
@@ -98,7 +99,7 @@ class TcpClient {
       final jsonString = utf8.decode(messageBytes);
       final json = jsonDecode(jsonString) as Map<String, dynamic>;
 
-      print('Received: $jsonString');
+      developer.log('Received: $jsonString');
 
       // Déterminer le type de message
       final type = json['type'] as String?;
@@ -112,10 +113,10 @@ class TcpClient {
         final event = Event.fromJson(json);
         _eventController.add(event);
       } else {
-        print('Unknown message type: $type');
+        developer.log('Unknown message type: $type');
       }
     } catch (e) {
-      print('Error handling message: $e');
+      developer.log('Error handling message: $e');
     }
   }
 
@@ -126,18 +127,18 @@ class TcpClient {
     final frame = encodeFrame(body);
 
     _socket!.add(frame);
-    print('Sent: $jsonString');
+    developer.log('Sent: $jsonString');
   }
 
   /// Gère les erreurs de connexion.
   void _handleError(Object error) {
-    print('Socket error: $error');
+    developer.log('Socket error: $error');
     disconnect();
   }
 
   /// Gère la fermeture de la connexion.
   void _handleDone() {
-    print('Connection closed by server');
+    developer.log('Connection closed by server');
     disconnect();
   }
 

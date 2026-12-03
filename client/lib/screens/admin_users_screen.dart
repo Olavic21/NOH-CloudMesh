@@ -119,6 +119,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
 
     if (confirmed == true) {
       final success = await _auth.deleteUser(user.id);
+      if (!mounted) return;
       if (success) {
         _loadUsers();
         ScaffoldMessenger.of(context).showSnackBar(

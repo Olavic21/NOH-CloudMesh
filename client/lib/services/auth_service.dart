@@ -1,6 +1,7 @@
 /// Service d'authentification côté client.
 library;
 
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:math';
 
@@ -71,14 +72,14 @@ class AuthService {
 
     // Vérifier le statut de la réponse
     if (response.status != ResponseStatus.success) {
-      print('Login failed: ${response.error}');
+      developer.log('Login failed: ${response.error}');
       return false;
     }
 
     // Extraire les données de la réponse
     final data = response.data;
     if (data == null) {
-      print('Login failed: no data in response');
+      developer.log('Login failed: no data in response');
       return false;
     }
 
@@ -89,7 +90,7 @@ class AuthService {
       _currentUser = User.fromJson(userData);
     }
 
-    print('Login successful: ${_currentUser?.username}');
+    developer.log('Login successful: ${_currentUser?.username}');
     return true;
   }
 
@@ -107,7 +108,7 @@ class AuthService {
     try {
       await _tcpClient.sendRequest(request);
     } catch (e) {
-      print('Logout error: $e');
+      developer.log('Logout error: $e');
     }
 
     disconnect();
@@ -127,7 +128,7 @@ class AuthService {
     final response = await _tcpClient.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
-      print('GetProfile failed: ${response.error}');
+      developer.log('GetProfile failed: ${response.error}');
       return null;
     }
 
@@ -162,7 +163,7 @@ class AuthService {
     final response = await _tcpClient.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
-      print('UpdateProfile failed: ${response.error}');
+      developer.log('UpdateProfile failed: ${response.error}');
       return false;
     }
 
@@ -193,7 +194,7 @@ class AuthService {
     final response = await _tcpClient.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
-      print('ListUsers failed: ${response.error}');
+      developer.log('ListUsers failed: ${response.error}');
       return [];
     }
 
@@ -237,7 +238,7 @@ class AuthService {
     final response = await _tcpClient.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
-      print('CreateUser failed: ${response.error}');
+      developer.log('CreateUser failed: ${response.error}');
       return false;
     }
 
@@ -275,7 +276,7 @@ class AuthService {
     final response = await _tcpClient.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
-      print('UpdateUser failed: ${response.error}');
+      developer.log('UpdateUser failed: ${response.error}');
       return false;
     }
 
@@ -297,7 +298,7 @@ class AuthService {
     final response = await _tcpClient.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
-      print('DeleteUser failed: ${response.error}');
+      developer.log('DeleteUser failed: ${response.error}');
       return false;
     }
 

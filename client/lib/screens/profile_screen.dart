@@ -74,6 +74,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         email: _emailController.text.trim(),
       );
 
+      if (!mounted) return;
+
       if (success) {
         setState(() {
           _isEditing = false;
