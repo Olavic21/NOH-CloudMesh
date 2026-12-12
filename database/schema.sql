@@ -10,8 +10,12 @@ CREATE TABLE IF NOT EXISTS services (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100) UNIQUE NOT NULL,
     description TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Pour les bases existantes créées avant l'ajout de is_active
+ALTER TABLE services ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 
 -- Table des utilisateurs
 CREATE TABLE IF NOT EXISTS users (
@@ -22,9 +26,13 @@ CREATE TABLE IF NOT EXISTS users (
     role VARCHAR(20) NOT NULL CHECK (role IN ('STUDENT', 'AGENT', 'ADMIN')),
     full_name VARCHAR(255),
     service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Pour les bases existantes créées avant l'ajout de is_active
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 
 -- Table des sessions
 CREATE TABLE IF NOT EXISTS sessions (
@@ -177,7 +185,8 @@ CREATE TABLE IF NOT EXISTS notifications (
         'INFORMATION_REQUESTED',
         'REQUEST_APPROVED',
         'REQUEST_REJECTED',
-        'ATTACHMENT_ADDED'
+        'ATTACHMENT_ADDED',
+        'REQUEST_SUBMITTED'
     )),
     payload JSONB NOT NULL DEFAULT '{}'::jsonb,
     -- TODO: ajouter FK vers requests(id) après merge de feature/requests-module
@@ -192,4 +201,16 @@ CREATE INDEX IF NOT EXISTS idx_notifications_user_read
     ON notifications(user_id, is_read, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_event ON notifications(event_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_request ON notifications(request_id);
+
+-- Pour les bases existantes : ajouter REQUEST_SUBMITTED aux types autorisés
+ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_event_type_check;
+ALTER TABLE notifications ADD CONSTRAINT notifications_event_type_check
+    CHECK (event_type IN (
+        'STATUS_CHANGED',
+        'INFORMATION_REQUESTED',
+        'REQUEST_APPROVED',
+        'REQUEST_REJECTED',
+        'ATTACHMENT_ADDED',
+        'REQUEST_SUBMITTED'
+    ));
 
