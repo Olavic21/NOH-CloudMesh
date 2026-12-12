@@ -313,6 +313,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
 
+                  // Bouton notifications
+                  const SizedBox(height: 16),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.notifications),
+                      title: const Text('Notifications'),
+                      subtitle: const Text('Suivre les changements de vos demandes'),
+                      trailing: const Icon(Icons.arrow_forward_ios),
+                      onTap: () {
+                        Navigator.of(context).pushNamed('/notifications');
+                      },
+                    ),
+                  ),
+
                   // Bouton admin (visible uniquement pour les admins)
                   if (user?.role == UserRole.admin) ...[
                     const SizedBox(height: 16),
