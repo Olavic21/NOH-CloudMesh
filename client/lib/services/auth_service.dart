@@ -238,6 +238,7 @@ class AuthService {
     required UserRole role,
     String? fullName,
     int? serviceId,
+    bool? isActive,
   }) async {
     if (_token == null) return false;
 
@@ -253,6 +254,7 @@ class AuthService {
         'role': role.value,
         'full_name': ?fullName,
         'service_id': ?serviceId,
+        'is_active': ?isActive,
       },
     );
 
@@ -275,6 +277,7 @@ class AuthService {
     UserRole? role,
     String? fullName,
     int? serviceId,
+    bool? isActive,
   }) async {
     if (_token == null) return false;
 
@@ -291,6 +294,7 @@ class AuthService {
         if (role != null) 'role': role.value,
         'full_name': ?fullName,
         'service_id': ?serviceId,
+        'is_active': ?isActive,
       },
     );
 
@@ -324,6 +328,25 @@ class AuthService {
     }
 
     return true;
+  }
+
+  /// Active ou désactive un service (admin uniquement).
+  Future<bool> updateService({
+    required int serviceId,
+    required bool isActive,
+  }) async {
+    if (_token == null) return false;
+
+    final requestId = 'req-${_generateRequestId()}';
+    final request = Request(
+      requestId: requestId,
+      action: RequestAction.updateService,
+      token: _token,
+      payload: {'service_id': serviceId, 'is_active': isActive},
+    );
+
+    final response = await _client.sendRequest(request);
+    return response.status == ResponseStatus.success;
   }
 
   // ==================== Module Gestion des Demandes ====================

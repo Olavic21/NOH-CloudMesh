@@ -5,8 +5,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:noh_common/models.dart';
 import '../services/auth_service.dart';
+import '../widgets/request_widgets.dart';
+import '../widgets/ui_kit.dart';
 
-/// Formulaire de création d'une demande.
+/// Formulaire de création d'une demande (style maquette :
+/// grille de types, motif, zone de dépôt multi-fichiers).
 ///
 /// [embedded] indique que l'écran est affiché comme onglet dans le
 /// shell de navigation : en cas de succès, le formulaire est réinitialisé
@@ -28,7 +31,7 @@ class _NewRequestScreenState extends State<NewRequestScreen> {
   List<Map<String, dynamic>> _services = [];
   RequestType _requestType = RequestType.attestationScolarite;
   int? _selectedServiceId;
-  PlatformFile? _selectedFile;
+  final List<PlatformFile> _selectedFiles = [];
   bool _isLoading = false;
   bool _isPickingFile = false;
   String? _errorMessage;
@@ -57,8 +60,12 @@ class _NewRequestScreenState extends State<NewRequestScreen> {
     try {
       final services = await _auth.getServices();
       if (!mounted) return;
+      // Ne proposer que les services actifs à l'étudiant
+      final active = services
+          .where((s) => s['is_active'] != false)
+          .toList();
       setState(() {
-        _services = services;
+        _services = active;
         if (services.isNotEmpty) {
           _selectedServiceId = services.first['id'] as int;
         }
@@ -69,51 +76,46 @@ class _NewRequestScreenState extends State<NewRequestScreen> {
     }
   }
 
-  Future<void> _pickFile() async {
+  Future<void> _pickFiles() async {
     setState(() {
       _isPickingFile = true;
       _errorMessage = null;
     });
 
     try {
-      final file = await FilePicker.pickFile(
+      final files = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
       );
 
       if (!mounted) return;
-
-      if (file == null) {
+      if (files.isEmpty) {
         setState(() => _isPickingFile = false);
         return;
       }
 
-      final ext = file.extension?.toLowerCase();
-      final mime = ext != null ? _mimeByExtension[ext] : null;
-
-      if (mime == null) {
-        setState(() {
-          _errorMessage = 'Format non accepté (PDF, JPG, PNG uniquement)';
-          _isPickingFile = false;
-        });
-        return;
+      for (final file in files) {
+        final ext = file.extension?.toLowerCase();
+        if (ext == null || !_mimeByExtension.containsKey(ext)) {
+          setState(() {
+            _errorMessage =
+                'Format non accepté pour ${file.name} (PDF, JPG, PNG uniquement)';
+          });
+          continue;
+        }
+        final size = await file.length();
+        if (size != null && size > _maxFileSize) {
+          setState(() {
+            _errorMessage = '${file.name} dépasse 5 Mo';
+          });
+          continue;
+        }
+        if (!_selectedFiles.any((f) => f.name == file.name)) {
+          _selectedFiles.add(file);
+        }
       }
 
-      final size = await file.length();
-      if (!mounted) return;
-
-      if (size != null && size > _maxFileSize) {
-        setState(() {
-          _errorMessage = 'Fichier trop volumineux (max 5 Mo)';
-          _isPickingFile = false;
-        });
-        return;
-      }
-
-      setState(() {
-        _selectedFile = file;
-        _isPickingFile = false;
-      });
+      setState(() => _isPickingFile = false);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -130,18 +132,10 @@ class _NewRequestScreenState extends State<NewRequestScreen> {
       setState(() => _errorMessage = 'Veuillez choisir un service');
       return;
     }
-    if (description.isEmpty) {
-      setState(() => _errorMessage = 'Veuillez décrire votre demande');
+    if (description.length < 10) {
+      setState(() =>
+          _errorMessage = 'Décrivez votre demande en 10 caractères minimum.');
       return;
-    }
-    if (_selectedFile != null) {
-      try {
-        await _selectedFile!.readAsBytes();
-      } catch (_) {
-        if (!mounted) return;
-        setState(() => _errorMessage = 'Impossible de lire le fichier sélectionné');
-        return;
-      }
     }
 
     setState(() {
@@ -165,26 +159,21 @@ class _NewRequestScreenState extends State<NewRequestScreen> {
         return;
       }
 
-      // Upload de la pièce jointe si présente
-      if (_selectedFile != null) {
-        final file = _selectedFile!;
-        final ext = file.extension?.toLowerCase() ?? '';
-        final bytes = await file.readAsBytes();
-        final uploaded = await _auth.uploadAttachment(
-          requestId: request.id,
-          fileName: file.name,
-          mimeType: _mimeByExtension[ext] ?? 'application/octet-stream',
-          bytes: bytes,
-        );
-
-        if (uploaded == null) {
-          if (!mounted) return;
-          setState(() {
-            _isLoading = false;
-            _errorMessage =
-                'Demande créée mais l\'upload de la pièce jointe a échoué';
-          });
-          return;
+      // Upload des pièces jointes
+      var uploadFailed = false;
+      for (final file in _selectedFiles) {
+        try {
+          final ext = file.extension?.toLowerCase() ?? '';
+          final bytes = await file.readAsBytes();
+          final uploaded = await _auth.uploadAttachment(
+            requestId: request.id,
+            fileName: file.name,
+            mimeType: _mimeByExtension[ext] ?? 'application/octet-stream',
+            bytes: bytes,
+          );
+          if (uploaded == null) uploadFailed = true;
+        } catch (_) {
+          uploadFailed = true;
         }
       }
 
@@ -198,11 +187,15 @@ class _NewRequestScreenState extends State<NewRequestScreen> {
           _selectedServiceId = _services.isNotEmpty
               ? _services.first['id'] as int
               : null;
-          _selectedFile = null;
+          _selectedFiles.clear();
           _isLoading = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Demande envoyée avec succès')),
+          SnackBar(
+            content: Text(uploadFailed
+                ? 'Demande envoyée, mais une pièce jointe a échoué'
+                : 'Demande envoyée avec succès'),
+          ),
         );
       } else {
         Navigator.of(context).pop(true);
@@ -219,150 +212,192 @@ class _NewRequestScreenState extends State<NewRequestScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Nouvelle demande')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Type de demande
-              DropdownButtonFormField<RequestType>(
-                initialValue: _requestType,
-                decoration: const InputDecoration(
-                  labelText: 'Type de demande',
-                  border: OutlineInputBorder(),
-                ),
-                items: RequestType.values
-                    .map(
-                      (type) => DropdownMenuItem(
-                        value: type,
-                        child: Text(_requestTypeLabel(type)),
-                      ),
-                    )
-                    .toList(),
-                onChanged: _isLoading
-                    ? null
-                    : (value) {
-                        if (value != null) {
-                          setState(() => _requestType = value);
-                        }
-                      },
-              ),
-              const SizedBox(height: 16),
-
-              // Service destinataire
-              DropdownButtonFormField<int>(
-                initialValue: _selectedServiceId,
-                decoration: const InputDecoration(
-                  labelText: 'Service destinataire',
-                  border: OutlineInputBorder(),
-                ),
-                items: _services
-                    .map(
-                      (service) => DropdownMenuItem(
-                        value: service['id'] as int,
-                        child: Text(service['name'] as String),
-                      ),
-                    )
-                    .toList(),
-                onChanged: _isLoading
-                    ? null
-                    : (value) => setState(() => _selectedServiceId = value),
-              ),
-              const SizedBox(height: 16),
-
-              // Description
-              TextField(
-                controller: _descriptionController,
-                maxLines: 5,
-                enabled: !_isLoading,
-                decoration: const InputDecoration(
-                  labelText: 'Description',
-                  hintText: 'Décrivez votre demande...',
-                  border: OutlineInputBorder(),
-                  alignLabelWithHint: true,
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Pièce jointe
-              OutlinedButton.icon(
-                onPressed: (_isLoading || _isPickingFile) ? null : _pickFile,
-                icon: _isPickingFile
-                    ? const SizedBox(
-                        height: 16,
-                        width: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.attach_file),
-                label: Text(
-                  _selectedFile?.name ?? 'Ajouter une pièce jointe (optionnel)',
-                ),
-              ),
-              if (_selectedFile != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    '${((_selectedFile!.lengthSync() ?? 0) / 1024).toStringAsFixed(1)} Ko',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                ),
-
-              // Erreur
-              if (_errorMessage != null) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.red[100],
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    _errorMessage!,
-                    style: const TextStyle(color: Colors.red),
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 24),
-
-              // Bouton soumettre
-              ElevatedButton(
-                onPressed: _isLoading ? null : _submit,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue[900],
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
-                child: _isLoading
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          valueColor:
-                              AlwaysStoppedAnimation<Color>(Colors.white),
-                        ),
-                      )
-                    : const Text('Soumettre la demande',
-                        style: TextStyle(fontSize: 16)),
-              ),
-            ],
+      body: Column(
+        children: [
+          PageHeader(
+            title: widget.embedded ? 'Nouvelle' : 'Nouvelle demande',
           ),
-        ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: _buildForm(),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  String _requestTypeLabel(RequestType type) {
+  Widget _buildForm() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Type de demande — grille de cartes
+        const _FieldLabel('Type de demande'),
+        GridView.count(
+          crossAxisCount: MediaQuery.of(context).size.width > 560 ? 2 : 1,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+          childAspectRatio: 3.2,
+          children: RequestType.values.map((type) {
+            return TypeCard(
+              icon: requestTypeIcon(type),
+              label: requestTypeLabel(type),
+              service: _serviceNameFor(type),
+              selected: _requestType == type,
+              onTap: _isLoading
+                  ? () {}
+                  : () => setState(() => _requestType = type),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 14),
+
+        // Service destinataire
+        const _FieldLabel('Service destinataire'),
+        DropdownButtonFormField<int>(
+          initialValue: _selectedServiceId,
+          decoration: const InputDecoration(
+            hintText: 'Choisir un service',
+          ),
+          items: _services
+              .map(
+                (service) => DropdownMenuItem(
+                  value: service['id'] as int,
+                  child: Text(service['name'] as String),
+                ),
+              )
+              .toList(),
+          onChanged: _isLoading
+              ? null
+              : (value) => setState(() => _selectedServiceId = value),
+        ),
+        const SizedBox(height: 14),
+
+        // Motif
+        const _FieldLabel('Motif de la demande'),
+        TextField(
+          controller: _descriptionController,
+          maxLines: 4,
+          enabled: !_isLoading,
+          decoration: const InputDecoration(
+            hintText: 'Précisez l’objet de votre demande…',
+          ),
+        ),
+        if (_errorMessage != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            _errorMessage!,
+            style: const TextStyle(color: AppColors.ko, fontSize: 12.5),
+          ),
+        ],
+        const SizedBox(height: 14),
+
+        // Pièces jointes
+        const _FieldLabel('Pièces jointes'),
+        DropZone(
+          onTap: (_isLoading || _isPickingFile) ? () {} : _pickFiles,
+          child: _isPickingFile
+              ? const SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.upload_file, color: AppColors.blue, size: 20),
+                    SizedBox(width: 8),
+                    Text(
+                      'Ajouter des fichiers (PDF, JPG, PNG — 5 Mo max)',
+                      style: TextStyle(
+                        color: AppColors.blue,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+        if (_selectedFiles.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (var i = 0; i < _selectedFiles.length; i++)
+                  FileChip(
+                    name: _selectedFiles[i].name,
+                    onRemove: _isLoading
+                        ? null
+                        : () => setState(() => _selectedFiles.removeAt(i)),
+                  ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 20),
+
+        // Bouton envoyer
+        FilledButton.icon(
+          onPressed: _isLoading ? null : _submit,
+          icon: _isLoading
+              ? const SizedBox(
+                  height: 18,
+                  width: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Icon(Icons.send, size: 18),
+          label: Text(_isLoading ? 'Envoi…' : 'Envoyer la demande'),
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 13),
+            textStyle: const TextStyle(fontSize: 15),
+          ),
+        ),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  /// Service habituellement associé au type de demande (affiché
+  /// sous chaque carte, comme dans la maquette).
+  String _serviceNameFor(RequestType type) {
     return switch (type) {
-      RequestType.attestationScolarite => 'Attestation de scolarité',
-      RequestType.certificatScolarite => 'Certificat de scolarité',
-      RequestType.releveNotes => 'Relevé de notes',
-      RequestType.reclamationAdministrative =>
-        'Réclamation administrative',
+      RequestType.attestationScolarite => 'Scolarité',
+      RequestType.certificatScolarite => 'Scolarité',
+      RequestType.releveNotes => 'Scolarité',
+      RequestType.reclamationAdministrative => 'RH',
     };
+  }
+}
+
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontWeight: FontWeight.w600,
+          fontSize: 13,
+          color: AppColors.text,
+        ),
+      ),
+    );
   }
 }

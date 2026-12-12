@@ -1,8 +1,12 @@
 /// Écran de consultation des notifications.
 library;
 
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:noh_common/protocol.dart';
+
+import '../../services/auth_service.dart';
 import 'notification.dart';
 import 'notification_service.dart';
 
@@ -25,11 +29,24 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   int _unreadCount = 0;
   bool _isLoading = true;
   String? _errorMessage;
+  StreamSubscription<Event>? _eventSub;
 
   @override
   void initState() {
     super.initState();
     _load();
+    // Rafraîchissement temps réel quand une notification arrive
+    _eventSub = AuthService.instance.eventStream.listen((event) {
+      if (event.event == 'NOTIFICATION') {
+        _load(showSpinner: false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _eventSub?.cancel();
+    super.dispose();
   }
 
   /// Charge les notifications depuis le serveur.
@@ -292,6 +309,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         return 'Demande rejetée';
       case 'ATTACHMENT_ADDED':
         return 'Nouvelle pièce jointe';
+      case 'REQUEST_SUBMITTED':
+        return 'Nouvelle demande';
       default:
         return 'Notification';
     }
@@ -310,6 +329,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         return Icons.cancel_outlined;
       case 'ATTACHMENT_ADDED':
         return Icons.attach_file;
+      case 'REQUEST_SUBMITTED':
+        return Icons.note_add_outlined;
       default:
         return Icons.notifications;
     }
@@ -326,6 +347,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         return Colors.orange;
       case 'ATTACHMENT_ADDED':
         return Colors.purple;
+      case 'REQUEST_SUBMITTED':
+        return Colors.teal;
       default:
         return Colors.blue;
     }

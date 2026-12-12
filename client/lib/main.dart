@@ -4,6 +4,7 @@ import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/profile_screen.dart';
 import 'screens/admin_users_screen.dart';
+import 'theme/app_theme.dart';
 
 void main() {
   runApp(const MyApp());
@@ -16,10 +17,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'N.O.H. CloudMesh',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
-        useMaterial3: true,
-      ),
+      theme: buildAppTheme(),
       initialRoute: '/login',
       routes: {
         '/login': (context) => const LoginScreen(),

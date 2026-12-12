@@ -1,4 +1,4 @@
-/// Écran de détails d'une demande (étudiant et agent).
+/// Écran de détails d'une demande (étudiant et agent) — style maquette.
 library;
 
 import 'dart:convert';
@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:noh_common/models.dart';
 import '../services/auth_service.dart';
 import '../widgets/request_widgets.dart';
+import '../widgets/ui_kit.dart';
 
 /// Affiche le détail complet d'une demande : informations, historique,
 /// pièces jointes et actions de traitement (agent/admin).
@@ -28,10 +29,6 @@ class _RequestDetailsScreenState extends State<RequestDetailsScreen> {
   bool _isActing = false;
   String? _errorMessage;
 
-  // Action agent : nouveau statut + commentaire
-  RequestStatus _newStatus = RequestStatus.inReview;
-  final TextEditingController _commentController = TextEditingController();
-
   static const Map<RequestStatus, Set<RequestStatus>> _allowedTransitions = {
     RequestStatus.submitted: {RequestStatus.inReview},
     RequestStatus.inReview: {
@@ -48,12 +45,6 @@ class _RequestDetailsScreenState extends State<RequestDetailsScreen> {
   void initState() {
     super.initState();
     _loadDetails();
-  }
-
-  @override
-  void dispose() {
-    _commentController.dispose();
-    super.dispose();
   }
 
   Future<void> _loadDetails() async {
@@ -99,23 +90,25 @@ class _RequestDetailsScreenState extends State<RequestDetailsScreen> {
     return user.role == UserRole.agent && user.serviceId == request.serviceId;
   }
 
+  /// L'étudiant peut ajouter une pièce quand des infos sont demandées.
+  bool get _canAddPiece {
+    final user = _auth.currentUser;
+    final request = _request;
+    return user != null &&
+        request != null &&
+        user.role == UserRole.student &&
+        user.id == request.userId &&
+        request.status == RequestStatus.needsInfo;
+  }
+
   Set<RequestStatus> get _possibleTransitions {
     final request = _request;
     if (request == null) return {};
     return _allowedTransitions[request.status] ?? {};
   }
 
-  Future<void> _applyStatus() async {
-    final comment = _commentController.text.trim();
-
-    if ((_newStatus == RequestStatus.needsInfo ||
-            _newStatus == RequestStatus.rejected) &&
-        comment.isEmpty) {
-      setState(() =>
-          _errorMessage = 'Un commentaire est obligatoire pour ce statut');
-      return;
-    }
-
+  /// Applique un changement de statut après saisie du commentaire.
+  Future<void> _applyStatus(RequestStatus newStatus, String? comment) async {
     setState(() {
       _isActing = true;
       _errorMessage = null;
@@ -124,14 +117,13 @@ class _RequestDetailsScreenState extends State<RequestDetailsScreen> {
     try {
       final success = await _auth.updateRequestStatus(
         requestId: widget.requestId,
-        newStatus: _newStatus,
-        comment: comment.isEmpty ? null : comment,
+        newStatus: newStatus,
+        comment: comment,
       );
 
       if (!mounted) return;
 
       if (success) {
-        _commentController.clear();
         await _loadDetails();
       } else {
         setState(() {
@@ -146,6 +138,80 @@ class _RequestDetailsScreenState extends State<RequestDetailsScreen> {
         _errorMessage = 'Erreur: $e';
       });
     }
+  }
+
+  /// Ouvre la boîte de dialogue de traitement (commentaire + confirmation).
+  Future<void> _promptAction(RequestStatus target) async {
+    final needsComment =
+        target == RequestStatus.needsInfo || target == RequestStatus.rejected;
+    final controller = TextEditingController();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(switch (target) {
+          RequestStatus.approved => 'Valider la demande ?',
+          RequestStatus.rejected => 'Rejeter la demande',
+          RequestStatus.needsInfo => 'Demander des pièces complémentaires',
+          _ => 'Confirmer',
+        }),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (needsComment)
+              TextField(
+                controller: controller,
+                maxLines: 3,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: target == RequestStatus.rejected
+                      ? 'Motif du rejet'
+                      : 'Pièces à fournir',
+                  hintText: 'Expliquez clairement à l’étudiant',
+                ),
+              )
+            else
+              const Text(
+                'L’étudiant sera notifié du changement de statut.',
+                style: TextStyle(color: AppColors.muted),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: switch (target) {
+                RequestStatus.approved => AppColors.ok,
+                RequestStatus.rejected => AppColors.ko,
+                _ => AppColors.orange,
+              },
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(switch (target) {
+              RequestStatus.approved => 'Valider',
+              RequestStatus.rejected => 'Rejeter',
+              RequestStatus.needsInfo => 'Demander les pièces',
+              _ => 'Confirmer',
+            }),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final comment = controller.text.trim();
+    if (needsComment && comment.length < 5) {
+      setState(() => _errorMessage =
+          'Saisissez au moins 5 caractères pour informer l’étudiant.');
+      return;
+    }
+
+    await _applyStatus(target, comment.isEmpty ? null : comment);
   }
 
   Future<void> _downloadAttachment(Map<String, dynamic> attachment) async {
@@ -169,10 +235,57 @@ class _RequestDetailsScreenState extends State<RequestDetailsScreen> {
     );
   }
 
+  /// L'étudiant ajoute une pièce demandée par le service.
+  Future<void> _addPiece() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+    );
+    if (files.isEmpty || !mounted) return;
+
+    final file = files.first;
+    final ext = file.extension?.toLowerCase() ?? '';
+    final mime = switch (ext) {
+      'pdf' => 'application/pdf',
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'png' => 'image/png',
+      _ => 'application/octet-stream',
+    };
+
+    setState(() => _isActing = true);
+    try {
+      final bytes = await file.readAsBytes();
+      final uploaded = await _auth.uploadAttachment(
+        requestId: widget.requestId,
+        fileName: file.name,
+        mimeType: mime,
+        bytes: bytes,
+      );
+      if (!mounted) return;
+      if (uploaded != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Pièce envoyée')),
+        );
+        await _loadDetails();
+      } else {
+        setState(() {
+          _isActing = false;
+          _errorMessage = "Échec de l'envoi de la pièce";
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isActing = false;
+        _errorMessage = 'Erreur: $e';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Détail de la demande')),
+      appBar: AppBar(title: const Text('Détails de la demande')),
       body: _buildBody(),
     );
   }
@@ -187,9 +300,9 @@ class _RequestDetailsScreenState extends State<RequestDetailsScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(_errorMessage!, style: const TextStyle(color: Colors.red)),
+            Text(_errorMessage!, style: const TextStyle(color: AppColors.ko)),
             const SizedBox(height: 16),
-            ElevatedButton(
+            OutlinedButton(
               onPressed: _loadDetails,
               child: const Text('Réessayer'),
             ),
@@ -200,7 +313,7 @@ class _RequestDetailsScreenState extends State<RequestDetailsScreen> {
 
     final request = _request;
     if (request == null) {
-      return const Center(child: Text('Demande introuvable'));
+      return const EmptyState(message: 'Demande introuvable');
     }
 
     return RefreshIndicator(
@@ -208,199 +321,167 @@ class _RequestDetailsScreenState extends State<RequestDetailsScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // En-tête
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _typeLabel(request.requestType),
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
+          // Carte principale
+          Container(
+            padding: const EdgeInsets.all(16),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: AppDecorations.card(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        requestTypeLabel(request.requestType),
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.text,
                         ),
                       ),
-                      StatusBadge(status: request.status),
-                    ],
-                  ),
+                    ),
+                    StatusPill(status: request.status),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                // Grille d'infos (maquette dl)
+                Wrap(
+                  spacing: 24,
+                  runSpacing: 10,
+                  children: [
+                    _InfoItem('Étudiant',
+                        request.username ?? '#${request.userId}'),
+                    _InfoItem(
+                        'Service', request.serviceName ?? '—'),
+                    _InfoItem(
+                        'Déposée le', _formatDate(request.createdAt)),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  request.description,
+                  style: const TextStyle(fontSize: 14, height: 1.45),
+                ),
+                if (_attachments.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  Text(request.description),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Soumise le ${_formatDate(request.createdAt)}'
-                    '${request.serviceName != null ? ' • Service : ${request.serviceName}' : ''}'
-                    '${request.username != null ? ' • Par : ${request.username}' : ''}',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _attachments.map((a) {
+                      return FileChip(
+                        name: a['original_name'] as String,
+                        onTap: () => _downloadAttachment(a),
+                      );
+                    }).toList(),
                   ),
                 ],
-              ),
+              ],
             ),
           ),
 
-          // Actions agent
+          // Actions agent — style maquette (.acts)
           if (_canAct && _possibleTransitions.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Traiter la demande',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<RequestStatus>(
-                      initialValue: _newStatus,
-                      decoration: const InputDecoration(
-                        labelText: 'Nouveau statut',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: _possibleTransitions
-                          .map(
-                            (status) => DropdownMenuItem(
-                              value: status,
-                              child: Text(_statusLabel(status)),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: _isActing
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() => _newStatus = value);
-                              }
-                            },
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _commentController,
-                      maxLines: 3,
-                      enabled: !_isActing,
-                      decoration: InputDecoration(
-                        labelText: _newStatus == RequestStatus.needsInfo ||
-                                _newStatus == RequestStatus.rejected
-                            ? 'Commentaire (obligatoire)'
-                            : 'Commentaire (optionnel)',
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    ElevatedButton(
-                      onPressed: _isActing ? null : _applyStatus,
-                      child: _isActing
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Appliquer'),
-                    ),
-                  ],
-                ),
+            _ActionBar(
+              transitions: _possibleTransitions,
+              isActing: _isActing,
+              onAction: _promptAction,
+            ),
+          ],
+
+          // Ajout de pièce par l'étudiant
+          if (_canAddPiece) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: FilledButton.icon(
+                onPressed: _isActing ? null : _addPiece,
+                icon: const Icon(Icons.upload_file, size: 18),
+                label: const Text('Ajouter la pièce demandée'),
               ),
             ),
           ],
 
-          // Pièces jointes
-          const SizedBox(height: 16),
-          const Text(
-            'Pièces jointes',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          ),
-          if (_attachments.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('Aucune pièce jointe',
-                  style: TextStyle(color: Colors.grey)),
-            )
-          else
-            ..._attachments.map(
-              (attachment) => ListTile(
-                leading: const Icon(Icons.attach_file),
-                title: Text(attachment['original_name'] as String),
-                subtitle: Text(
-                  '${((attachment['file_size'] as int) / 1024).toStringAsFixed(1)} Ko',
-                ),
-                trailing: IconButton(
-                  icon: const Icon(Icons.download),
-                  onPressed: () => _downloadAttachment(attachment),
-                ),
+          // Chronologie
+          const Padding(
+            padding: EdgeInsets.only(top: 6, bottom: 8),
+            child: Text(
+              'Chronologie',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
               ),
             ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(16),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: AppDecorations.card(),
+            child: _history.isEmpty
+                ? const Text('Aucun événement',
+                    style: TextStyle(color: AppColors.muted))
+                : TimelineView(
+                    entries: _history.reversed.map(_toTimelineEntry).toList(),
+                  ),
+          ),
 
-          // Historique
-          const SizedBox(height: 16),
-          const Text(
-            'Historique',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          ),
-          if (_history.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('Aucun historique',
-                  style: TextStyle(color: Colors.grey)),
-            )
-          else
-            ..._history.map(
-              (entry) => ListTile(
-                dense: true,
-                leading: const Icon(Icons.history, size: 20),
-                title: Text(
-                  '${entry['previous_status'] != null ? '${_statusLabelName(entry['previous_status'] as String)} → ' : ''}'
-                  '${_statusLabelName(entry['new_status'] as String)}',
-                ),
-                subtitle: Text(
-                  [
-                    if (entry['actor_name'] != null)
-                      'par ${entry['actor_name']}',
-                    if (entry['comment'] != null) '${entry['comment']}',
-                    _formatDateStr(entry['created_at'] as String?),
-                  ].join(' • '),
-                ),
-              ),
-            ),
-          const SizedBox(height: 16),
           if (_errorMessage != null)
-            Text(_errorMessage!, style: const TextStyle(color: Colors.red)),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Text(_errorMessage!,
+                  style: const TextStyle(color: AppColors.ko)),
+            ),
         ],
       ),
     );
   }
 
-  String _typeLabel(RequestType type) {
-    return switch (type) {
-      RequestType.attestationScolarite => 'Attestation de scolarité',
-      RequestType.certificatScolarite => 'Certificat de scolarité',
-      RequestType.releveNotes => 'Relevé de notes',
-      RequestType.reclamationAdministrative =>
-        'Réclamation administrative',
+  TimelineEntry _toTimelineEntry(Map<String, dynamic> entry) {
+    final newStatus = RequestStatus.fromString(
+        entry['new_status'] as String? ?? '');
+    final previous = entry['previous_status'] as String?;
+    final actor = entry['actor_name'] as String?;
+    final comment = entry['comment'] as String?;
+    final date = _formatDateStr(entry['created_at'] as String?);
+
+    final color = switch (newStatus) {
+      RequestStatus.approved => AppColors.ok,
+      RequestStatus.rejected => AppColors.ko,
+      RequestStatus.needsInfo => AppColors.orange,
+      _ => AppColors.blue,
     };
+
+    final title = previous == null
+        ? 'Demande soumise'
+        : '${_statusLabel(RequestStatus.fromString(previous))} → '
+            '${_statusLabel(newStatus)}';
+
+    final note = [
+      if (actor != null) 'par $actor',
+      ?comment,
+      date,
+    ].join(' • ');
+
+    return TimelineEntry(
+      title: title,
+      date: date,
+      note: note.isEmpty ? null : note,
+      color: color,
+    );
   }
 
   String _statusLabel(RequestStatus status) {
     return switch (status) {
-      RequestStatus.submitted => 'Soumise',
-      RequestStatus.inReview => 'En cours de traitement',
-      RequestStatus.needsInfo => 'Informations requises',
-      RequestStatus.approved => 'Approuvée',
+      RequestStatus.submitted => 'En attente',
+      RequestStatus.inReview => 'En cours',
+      RequestStatus.needsInfo => 'Pièces demandées',
+      RequestStatus.approved => 'Validée',
       RequestStatus.rejected => 'Rejetée',
     };
   }
 
-  String _statusLabelName(String value) {
-    return _statusLabel(RequestStatus.fromString(value));
-  }
-
   String _formatDate(DateTime? date) {
-    if (date == null) return '';
+    if (date == null) return '—';
     final local = date.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(local.day)}/${two(local.month)}/${local.year}';
@@ -412,7 +493,77 @@ class _RequestDetailsScreenState extends State<RequestDetailsScreen> {
     if (date == null) return '';
     final local = date.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(local.day)}/${two(local.month)}/${local.year} '
-        '${two(local.hour)}:${two(local.minute)}';
+    return '${two(local.day)}/${two(local.month)} ${two(local.hour)}:${two(local.minute)}';
+  }
+}
+
+class _InfoItem extends StatelessWidget {
+  const _InfoItem(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label,
+            style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+        Text(value,
+            style: const TextStyle(
+                fontWeight: FontWeight.w600, fontSize: 13.5)),
+      ],
+    );
+  }
+}
+
+/// Boutons d'action de l'agent, comme dans la maquette :
+/// Prise en charge / Valider / Rejeter / Demander des pièces.
+class _ActionBar extends StatelessWidget {
+  const _ActionBar({
+    required this.transitions,
+    required this.isActing,
+    required this.onAction,
+  });
+
+  final Set<RequestStatus> transitions;
+  final bool isActing;
+  final void Function(RequestStatus) onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget? btn(RequestStatus target, String label, Color color,
+        IconData icon) {
+      if (!transitions.contains(target)) return null;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8, bottom: 8),
+        child: OutlinedButton.icon(
+          onPressed: isActing ? null : () => onAction(target),
+          icon: Icon(icon, size: 16, color: color),
+          label: Text(label, style: TextStyle(color: color)),
+          style: OutlinedButton.styleFrom(
+            side: BorderSide(color: color.withValues(alpha: 0.5)),
+            foregroundColor: color,
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Wrap(
+        children: [
+          btn(RequestStatus.inReview, 'Prise en charge', AppColors.blue,
+              Icons.play_arrow),
+          btn(RequestStatus.approved, 'Valider', AppColors.ok,
+              Icons.check),
+          btn(RequestStatus.rejected, 'Rejeter', AppColors.ko,
+              Icons.close),
+          btn(RequestStatus.needsInfo, 'Demander des pièces',
+              AppColors.orange, Icons.attach_file),
+        ].whereType<Widget>().toList(),
+      ),
+    );
   }
 }

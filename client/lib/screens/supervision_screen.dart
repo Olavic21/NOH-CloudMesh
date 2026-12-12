@@ -1,10 +1,14 @@
 /// Écran « Supervision » pour l'administrateur : toutes les demandes.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:noh_common/models.dart';
+import 'package:noh_common/protocol.dart';
 import '../services/auth_service.dart';
 import '../widgets/request_widgets.dart';
+import '../widgets/ui_kit.dart';
 import 'request_details_screen.dart';
 
 /// Vue d'ensemble de toutes les demandes (admin).
@@ -20,18 +24,34 @@ class _SupervisionScreenState extends State<SupervisionScreen> {
   List<AdminRequest> _requests = [];
   bool _isLoading = true;
   String? _errorMessage;
+  StreamSubscription<Event>? _eventSub;
 
   @override
   void initState() {
     super.initState();
     _fetch();
+    // Rafraîchissement temps réel sur événement serveur
+    _eventSub = AuthService.instance.eventStream.listen((event) {
+      if (event.event == 'NOTIFICATION' ||
+          event.event == 'REQUEST_SUBMITTED') {
+        _fetch(silent: true);
+      }
+    });
   }
 
-  Future<void> _fetch() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  @override
+  void dispose() {
+    _eventSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _fetch({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
     try {
       final requests = await _auth.getServiceRequests();
       if (!mounted) return;
@@ -40,7 +60,7 @@ class _SupervisionScreenState extends State<SupervisionScreen> {
         _isLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || silent) return;
       setState(() {
         _errorMessage = 'Erreur: $e';
         _isLoading = false;
@@ -51,8 +71,12 @@ class _SupervisionScreenState extends State<SupervisionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Supervision des demandes')),
-      body: _buildBody(),
+      body: Column(
+        children: [
+          const PageHeader(title: 'Supervision des demandes'),
+          Expanded(child: _buildBody()),
+        ],
+      ),
     );
   }
 
