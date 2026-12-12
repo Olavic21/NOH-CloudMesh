@@ -76,3 +76,6 @@ $RECYCLE.BIN/
 # Fichiers de log
 *_log.txt
 server_log.txt
+
+# --- Fichiers uploadés par les utilisateurs ---
+server/storage/
