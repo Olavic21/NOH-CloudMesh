@@ -26,6 +26,7 @@ class User {
     required this.role,
     this.fullName,
     this.serviceId,
+    this.isActive = true,
     this.createdAt,
   });
 
@@ -47,6 +48,9 @@ class User {
   /// Identifiant du service pour les agents (optionnel).
   final int? serviceId;
 
+  /// Compte actif (peut se connecter) ou suspendu.
+  final bool isActive;
+
   /// Date de création du compte (optionnel).
   final DateTime? createdAt;
 
@@ -59,6 +63,7 @@ class User {
       role: UserRole.fromString(json['role'] as String),
       fullName: json['full_name'] as String?,
       serviceId: json['service_id'] as int?,
+      isActive: json['is_active'] as bool? ?? true,
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'] as String)
           : null,
@@ -74,6 +79,7 @@ class User {
       'role': role.value,
       'full_name': fullName,
       'service_id': serviceId,
+      'is_active': isActive,
       'created_at': createdAt?.toIso8601String(),
     };
   }
@@ -89,6 +95,7 @@ class User {
       role: UserRole.fromString(row['role'] as String),
       fullName: row['full_name'] as String?,
       serviceId: row['service_id'] as int?,
+      isActive: row['is_active'] as bool? ?? true,
       createdAt: _parseDate(row['created_at']),
     );
   }
@@ -101,6 +108,7 @@ class User {
     UserRole? role,
     String? fullName,
     int? serviceId,
+    bool? isActive,
     DateTime? createdAt,
   }) {
     return User(
@@ -110,6 +118,7 @@ class User {
       role: role ?? this.role,
       fullName: fullName ?? this.fullName,
       serviceId: serviceId ?? this.serviceId,
+      isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
     );
   }

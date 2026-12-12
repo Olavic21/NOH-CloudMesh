@@ -22,7 +22,8 @@ enum RequestAction {
   listUsers('LIST_USERS'),
   createUser('CREATE_USER'),
   updateUser('UPDATE_USER'),
-  deleteUser('DELETE_USER');
+  deleteUser('DELETE_USER'),
+  updateService('UPDATE_SERVICE');
 
   final String value;
   const RequestAction(this.value);
