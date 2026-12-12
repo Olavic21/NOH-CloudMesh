@@ -11,6 +11,7 @@ import '../../auth/login_handler.dart';
 import '../../auth/logout_handler.dart';
 import '../../auth/profile_handler.dart';
 import '../../auth/user_management_handler.dart';
+import '../../notifications/notification_handler.dart';
 import '../../requests/request_handler.dart';
 
 /// Décode une requête JSON et produit la réponse correspondante.
@@ -23,6 +24,8 @@ class ProtocolProcessor {
   final UserManagementHandler _userManagementHandler =
       UserManagementHandler.instance;
   final RequestHandler _requestHandler = RequestHandler.instance;
+  final NotificationHandler _notificationHandler =
+      NotificationHandler.instance;
 
   /// Traite un message brut (octets JSON) et retourne la réponse.
   ///
@@ -74,6 +77,9 @@ class ProtocolProcessor {
       case RequestAction.uploadAttachment:
       case RequestAction.downloadAttachment:
         return await _requestHandler.handle(request);
+      case RequestAction.getNotifications:
+      case RequestAction.acknowledgeNotification:
+        return await _notificationHandler.handle(request);
       default:
         return Response.error(
           request.requestId,

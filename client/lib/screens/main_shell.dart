@@ -17,7 +17,7 @@ import 'dashboard_screen.dart';
 import 'history_screen.dart';
 import 'my_requests_screen.dart';
 import 'new_request_screen.dart';
-import 'notifications_screen.dart';
+import '../features/notifications/notifications_screen.dart';
 import 'profile_screen.dart';
 import 'services_screen.dart';
 import 'supervision_screen.dart';

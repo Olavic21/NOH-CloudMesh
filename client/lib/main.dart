@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'features/notifications/notifications_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/profile_screen.dart';
@@ -24,6 +25,7 @@ class MyApp extends StatelessWidget {
         '/login': (context) => const LoginScreen(),
         '/home': (context) => const MainShell(),
         '/profile': (context) => const ProfileScreen(),
+        '/notifications': (context) => const NotificationsScreen(),
         '/admin/users': (context) => const AdminUsersScreen(),
       },
     );

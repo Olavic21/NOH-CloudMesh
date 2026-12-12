@@ -55,6 +55,14 @@ class AuthService {
     await _client.connect();
   }
 
+  /// Envoie une requête sur la connexion TCP active.
+  ///
+  /// Point d'intégration pour les modules qui disposent de leur propre service
+  /// (ex. notifications) sans dupliquer la gestion de la connexion.
+  Future<Response> sendRequest(Request request) {
+    return _client.sendRequest(request);
+  }
+
   /// Déconnecte du serveur.
   void disconnect() {
     _client.disconnect();
