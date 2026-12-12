@@ -278,6 +278,17 @@ class _FakeNotificationsService implements NotificationsService {
   }
 
   @override
+  Future<Notification?> create({
+    required int userId,
+    required String eventId,
+    required String eventType,
+    Map<String, dynamic> payload = const {},
+    int? requestId,
+  }) async {
+    return null;
+  }
+
+  @override
   Future<Notification?> acknowledge({
     required int userId,
     required int notificationId,

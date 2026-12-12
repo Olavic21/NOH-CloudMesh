@@ -12,6 +12,7 @@ import 'package:crypto/crypto.dart';
 import 'package:noh_common/models.dart';
 import 'package:postgres/postgres.dart';
 import '../database/database.dart';
+import '../notifications/notification_service.dart';
 
 /// Erreur métier levée par [RequestService].
 class RequestException implements Exception {
@@ -65,9 +66,21 @@ class RequestService {
   /// Liste les services disponibles.
   Future<List<Map<String, dynamic>>> listServices() async {
     final rows = await _db.queryAll(
-      'SELECT id, name, description FROM services ORDER BY name',
+      'SELECT id, name, description, is_active FROM services ORDER BY name',
     );
     return rows;
+  }
+
+  /// Active ou désactive un service (admin).
+  Future<bool> setServiceActive({
+    required int serviceId,
+    required bool isActive,
+  }) async {
+    final updated = await _db.executeUpdate(
+      'UPDATE services SET is_active = @is_active WHERE id = @service_id',
+      parameters: {'service_id': serviceId, 'is_active': isActive},
+    );
+    return updated > 0;
   }
 
   /// Crée une demande administrative pour un étudiant.
@@ -93,7 +106,7 @@ class RequestService {
 
     final now = DateTime.now();
 
-    return await _db.runTransaction((tx) async {
+    final created = await _db.runTransaction((tx) async {
       final result = await tx.execute(
         Sql.named(
           'INSERT INTO requests (user_id, request_type, description, status, service_id, created_at) '
@@ -129,6 +142,50 @@ class RequestService {
 
       return AdminRequest.fromPostgresRow(row);
     });
+
+    // Notifier les agents du service (nouvelle demande à traiter)
+    await _notifyAgentsNewRequest(created, userId);
+
+    return created;
+  }
+
+  /// Envoie une notification REQUEST_SUBMITTED aux agents du service.
+  Future<void> _notifyAgentsNewRequest(
+    AdminRequest request,
+    int studentId,
+  ) async {
+    final agents = await _db.queryAll(
+      'SELECT id FROM users '
+      "WHERE role = 'AGENT' AND service_id = @service_id AND is_active",
+      parameters: {'service_id': request.serviceId},
+    );
+    if (agents.isEmpty) return;
+
+    final typeLabel = switch (request.requestType.value) {
+      'ATTESTATION_SCOLARITE' => 'Attestation de scolarité',
+      'CERTIFICAT_SCOLARITE' => 'Certificat de scolarité',
+      'RELEVE_NOTES' => 'Relevé de notes',
+      'RECLAMATION_ADMINISTRATIVE' => 'Réclamation administrative',
+      _ => request.requestType.value,
+    };
+
+    final notifications = NotificationsService.instance;
+    for (final agent in agents) {
+      final agentId = agent['id'] as int;
+      await notifications.create(
+        userId: agentId,
+        eventId: 'sub-${request.id}-u$agentId',
+        eventType: 'REQUEST_SUBMITTED',
+        payload: {
+          'title': 'Nouvelle demande #${request.id}',
+          'message':
+              'Nouvelle demande « $typeLabel » de l’étudiant #$studentId.',
+          'request_type': request.requestType.value,
+          'request_id': request.id,
+        },
+        requestId: request.id,
+      );
+    }
   }
 
   /// Récupère les demandes d'un utilisateur, triées par date décroissante.
@@ -256,7 +313,7 @@ class RequestService {
       );
     }
 
-    return await _db.runTransaction((tx) async {
+    final updated = await _db.runTransaction((tx) async {
       final result = await tx.execute(
         Sql.named(
           'UPDATE requests SET status = @new_status, updated_at = @now '
@@ -286,6 +343,27 @@ class RequestService {
 
       return AdminRequest.fromPostgresRow(result.first.toColumnMap());
     });
+
+    // Notifier le propriétaire de la demande (sauf s'il est l'acteur)
+    final ownerId = row['user_id'] as int;
+    if (ownerId != actor.id) {
+      await NotificationsService.instance.create(
+        userId: ownerId,
+        eventId:
+            'req-$requestId-${newStatus.value}-${DateTime.now().millisecondsSinceEpoch}',
+        eventType: _eventTypeFor(newStatus),
+        payload: _statusPayloadMap(
+          requestId: requestId,
+          requestType: row['request_type'] as String,
+          previous: currentStatus,
+          next: newStatus,
+          comment: comment,
+        ),
+        requestId: requestId,
+      );
+    }
+
+    return updated;
   }
 
   /// Ajoute une pièce jointe à une demande.
@@ -359,7 +437,108 @@ class RequestService {
     );
 
     print('Attachment uploaded: $fileName -> request $requestId');
-    return AttachmentInfo.fromPostgresRow(result!);
+    final info = AttachmentInfo.fromPostgresRow(result!);
+
+    // Notifier le service (si l'étudiant a déposé) ou l'étudiant
+    // (si un agent/admin a ajouté la pièce)
+    await _notifyAttachment(
+      attachmentId: info.id,
+      requestId: requestId,
+      fileName: fileName,
+      serviceId: row['service_id'] as int,
+      ownerId: row['user_id'] as int,
+      uploader: user,
+    );
+
+    return info;
+  }
+
+  /// Insère les notifications ATTACHMENT_ADDED.
+  Future<void> _notifyAttachment({
+    required int attachmentId,
+    required int requestId,
+    required String fileName,
+    required int serviceId,
+    required int ownerId,
+    required User uploader,
+  }) async {
+    final isOwnerUpload = uploader.id == ownerId;
+    final recipients = isOwnerUpload
+        ? await _db.queryAll(
+            'SELECT id FROM users '
+            "WHERE role = 'AGENT' AND service_id = @service_id AND is_active",
+            parameters: {'service_id': serviceId},
+          )
+        : [{'id': ownerId}];
+
+    final notifications = NotificationsService.instance;
+    for (final recipient in recipients) {
+      final recipientId = recipient['id'] as int;
+      await notifications.create(
+        userId: recipientId,
+        eventId: 'att-$attachmentId-u$recipientId',
+        eventType: 'ATTACHMENT_ADDED',
+        payload: {
+          'title': 'Nouvelle pièce jointe',
+          'message': isOwnerUpload
+              ? 'L’étudiant a ajouté « $fileName » à sa demande #$requestId.'
+              : 'Le service a ajouté « $fileName » à votre demande #$requestId.',
+          'file_name': fileName,
+          'request_id': requestId,
+        },
+        requestId: requestId,
+      );
+    }
+  }
+
+  /// Type d'événement notification pour un changement de statut.
+  String _eventTypeFor(RequestStatus status) {
+    return switch (status) {
+      RequestStatus.approved => 'REQUEST_APPROVED',
+      RequestStatus.rejected => 'REQUEST_REJECTED',
+      RequestStatus.needsInfo => 'INFORMATION_REQUESTED',
+      _ => 'STATUS_CHANGED',
+    };
+  }
+
+  /// Payload JSON de la notification de changement de statut.
+  Map<String, dynamic> _statusPayloadMap({
+    required int requestId,
+    required String requestType,
+    required RequestStatus previous,
+    required RequestStatus next,
+    required String? comment,
+  }) {
+    final typeLabel = switch (requestType) {
+      'ATTESTATION_SCOLARITE' => 'Attestation de scolarité',
+      'CERTIFICAT_SCOLARITE' => 'Certificat de scolarité',
+      'RELEVE_NOTES' => 'Relevé de notes',
+      'RECLAMATION_ADMINISTRATIVE' => 'Réclamation administrative',
+      _ => requestType,
+    };
+
+    return {
+      'title': 'Demande #$requestId — ${_statusLabel(next)}',
+      'message':
+          'Votre demande « $typeLabel » est passée de '
+          '${_statusLabel(previous)} à ${_statusLabel(next)}.'
+          '${comment != null && comment.isNotEmpty ? ' Motif : $comment' : ''}',
+      'request_type': requestType,
+      'previous_status': previous.value,
+      'new_status': next.value,
+      'comment': comment,
+    };
+  }
+
+  /// Libellé français d'un statut.
+  String _statusLabel(RequestStatus status) {
+    return switch (status) {
+      RequestStatus.submitted => 'En attente',
+      RequestStatus.inReview => 'En cours',
+      RequestStatus.needsInfo => 'Pièces demandées',
+      RequestStatus.approved => 'Validée',
+      RequestStatus.rejected => 'Rejetée',
+    };
   }
 
   /// Télécharge une pièce jointe (retourne les métadonnées + contenu base64).

@@ -12,6 +12,7 @@ import 'package:shelf/shelf_io.dart';
 import 'package:shelf_web_socket/shelf_web_socket.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../database/database.dart';
+import 'client_registry.dart';
 import 'protocol_processor.dart';
 
 /// Serveur WebSocket écoutant sur [port].
@@ -50,6 +51,11 @@ class WsServer {
   void _handleConnection(WebSocketChannel channel) {
     print('WebSocket client connected');
 
+    // Enregistrer la connexion pour les événements temps réel
+    final connection = ClientRegistry.instance.register(
+      (json) => channel.sink.add(json),
+    );
+
     channel.stream.listen(
       (data) async {
         if (data is! String) {
@@ -57,8 +63,10 @@ class WsServer {
           return;
         }
         try {
-          final response =
-              await _processor.processMessage(utf8.encode(data));
+          final response = await _processor.processMessage(
+            utf8.encode(data),
+            connection: connection,
+          );
           final json = jsonEncode(response.toJson());
           channel.sink.add(json);
           print('WS sent: $json');
@@ -68,10 +76,12 @@ class WsServer {
       },
       onError: (Object error) {
         print('WebSocket error: $error');
+        ClientRegistry.instance.remove(connection.id);
         channel.sink.close();
       },
       onDone: () {
         print('WebSocket client disconnected');
+        ClientRegistry.instance.remove(connection.id);
         channel.sink.close();
       },
     );

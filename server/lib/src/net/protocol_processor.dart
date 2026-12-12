@@ -13,6 +13,7 @@ import '../../auth/profile_handler.dart';
 import '../../auth/user_management_handler.dart';
 import '../../notifications/notification_handler.dart';
 import '../../requests/request_handler.dart';
+import 'client_registry.dart';
 
 /// Décode une requête JSON et produit la réponse correspondante.
 class ProtocolProcessor {
@@ -31,7 +32,14 @@ class ProtocolProcessor {
   ///
   /// Ne lève jamais d'exception : les erreurs sont converties en
   /// [Response] de statut erreur.
-  Future<Response> processMessage(List<int> messageBytes) async {
+  ///
+  /// [connection] identifie la connexion cliente : elle est associée à
+  /// l'utilisateur après un LOGIN réussi pour permettre les événements
+  /// temps réel.
+  Future<Response> processMessage(
+    List<int> messageBytes, {
+    ClientConnection? connection,
+  }) async {
     String? requestId;
     try {
       final jsonString = utf8.decode(messageBytes);
@@ -42,7 +50,22 @@ class ProtocolProcessor {
       requestId = json['request_id'] as String?;
       final request = Request.fromJson(json);
 
-      return await _routeRequest(request);
+      final response = await _routeRequest(request);
+
+      // Associer/dissocier la connexion selon l'action
+      if (connection != null) {
+        if (request.action == RequestAction.login &&
+            response.status == ResponseStatus.success) {
+          final userId = response.data?['user']?['id'];
+          if (userId is int) {
+            ClientRegistry.instance.bindUser(connection.id, userId);
+          }
+        } else if (request.action == RequestAction.logout) {
+          ClientRegistry.instance.unbindUser(connection.id);
+        }
+      }
+
+      return response;
     } catch (e, stackTrace) {
       print('Error handling message: $e');
       print('StackTrace: $stackTrace');
@@ -69,6 +92,7 @@ class ProtocolProcessor {
       case RequestAction.deleteUser:
         return await _userManagementHandler.handle(request);
       case RequestAction.getServices:
+      case RequestAction.updateService:
       case RequestAction.submitRequest:
       case RequestAction.getMyRequests:
       case RequestAction.getServiceRequests:

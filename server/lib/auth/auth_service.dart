@@ -50,7 +50,7 @@ class AuthService {
   Future<Session?> login(String username, String password) async {
     // 1. Chercher l'utilisateur par username
     final userResult = await _db.queryOne(
-      'SELECT id, username, email, role, full_name, service_id, password_hash '
+      'SELECT id, username, email, role, full_name, service_id, is_active, password_hash '
       'FROM users WHERE username = @username',
       parameters: {'username': username},
     );
@@ -60,7 +60,13 @@ class AuthService {
       return null;
     }
 
-    // 2. Vérifier le mot de passe
+    // 2. Vérifier que le compte est actif
+    if (userResult['is_active'] == false) {
+      print('Account disabled for user: $username');
+      return null;
+    }
+
+    // 3. Vérifier le mot de passe
     final storedHash = userResult['password_hash'] as String;
     if (!verifyPassword(password, storedHash)) {
       print('Invalid password for user: $username');
@@ -98,7 +104,7 @@ class AuthService {
   /// Récupère un utilisateur par son ID.
   Future<User?> getUserById(int userId) async {
     final result = await _db.queryOne(
-      'SELECT id, username, email, role, full_name, service_id, created_at '
+      'SELECT id, username, email, role, full_name, service_id, is_active, created_at '
       'FROM users WHERE id = @user_id',
       parameters: {'user_id': userId},
     );
@@ -157,7 +163,7 @@ class AuthService {
     final result = await _db.queryOne(
       'INSERT INTO users (username, email, password_hash, role, full_name, service_id, created_at) '
       'VALUES (@username, @email, @password_hash, @role, @full_name, @service_id, @created_at) '
-      'RETURNING id, username, email, role, full_name, service_id, created_at',
+      'RETURNING id, username, email, role, full_name, service_id, is_active, created_at',
       parameters: {
         'username': username,
         'email': email,
@@ -181,7 +187,7 @@ class AuthService {
   /// Récupère tous les utilisateurs (pour l'administration).
   Future<List<User>> listUsers() async {
     final results = await _db.queryAll(
-      'SELECT id, username, email, role, full_name, service_id, created_at '
+      'SELECT id, username, email, role, full_name, service_id, is_active, created_at '
       'FROM users ORDER BY created_at DESC',
     );
 
@@ -197,6 +203,7 @@ class AuthService {
     UserRole? role,
     String? fullName,
     int? serviceId,
+    bool? isActive,
   }) async {
     // Construire la requête UPDATE dynamiquement avec paramètres nommés
     final updates = <String>[];
@@ -216,6 +223,7 @@ class AuthService {
     if (role != null) addUpdate('role', role.value);
     if (fullName != null) addUpdate('full_name', fullName);
     if (serviceId != null) addUpdate('service_id', serviceId);
+    if (isActive != null) addUpdate('is_active', isActive);
 
     if (updates.isEmpty) {
       return await getUserById(userId);

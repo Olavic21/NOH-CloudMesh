@@ -129,6 +129,7 @@ class UserManagementHandler {
     final roleStr = payload['role'] as String?;
     final fullName = payload['full_name'] as String?;
     final serviceId = payload['service_id'] as int?;
+    final isActive = payload['is_active'] as bool?;
 
     UserRole? role;
     if (roleStr != null) {
@@ -147,6 +148,7 @@ class UserManagementHandler {
       role: role,
       fullName: fullName,
       serviceId: serviceId,
+      isActive: isActive,
     );
 
     if (user == null) {

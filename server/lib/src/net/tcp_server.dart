@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:noh_common/framing.dart';
 import 'package:noh_common/protocol.dart';
 import '../../database/database.dart';
+import 'client_registry.dart';
 import 'protocol_processor.dart';
 
 /// Serveur TCP qui traite les requêtes clients avec Length-Prefix Framing.
@@ -45,6 +46,11 @@ class TcpServer {
     // Créer un framer spécifique à cette connexion
     final clientFramer = LengthPrefixFramer();
 
+    // Enregistrer la connexion pour les événements temps réel
+    final connection = ClientRegistry.instance.register(
+      (json) => socket.add(encodeFrame(utf8.encode(json))),
+    );
+
     socket.listen(
       (List<int> data) {
         try {
@@ -53,7 +59,7 @@ class TcpServer {
 
           // Traiter chaque message complet
           for (final message in messages) {
-            _handleMessage(socket, message);
+            _handleMessage(socket, message, connection);
           }
         } on FrameTooLargeException catch (e) {
           print('Frame too large from $remote: $e');
@@ -69,14 +75,22 @@ class TcpServer {
       },
       onDone: () {
         print('TCP client disconnected: $remote');
+        ClientRegistry.instance.remove(connection.id);
         socket.close();
       },
     );
   }
 
   /// Traite un message reçu d'un client.
-  Future<void> _handleMessage(Socket socket, List<int> messageBytes) async {
-    final response = await _processor.processMessage(messageBytes);
+  Future<void> _handleMessage(
+    Socket socket,
+    List<int> messageBytes,
+    ClientConnection connection,
+  ) async {
+    final response = await _processor.processMessage(
+      messageBytes,
+      connection: connection,
+    );
     _sendResponse(socket, response);
   }
 

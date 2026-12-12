@@ -50,6 +50,8 @@ class RequestHandler {
           return await _handleUploadAttachment(request, user);
         case RequestAction.downloadAttachment:
           return await _handleDownloadAttachment(request, user);
+        case RequestAction.updateService:
+          return await _handleUpdateService(request, user);
         default:
           return Response.error(
             request.requestId,
@@ -220,6 +222,40 @@ class RequestHandler {
     return Response.success(
       request.requestId,
       data: {'attachment': info.toJson()},
+    );
+  }
+
+  /// UPDATE_SERVICE : active/désactive un service (admin).
+  Future<Response> _handleUpdateService(Request request, User user) async {
+    if (user.role != UserRole.admin) {
+      return Response.error(
+        request.requestId,
+        'Seul un administrateur peut modifier un service',
+      );
+    }
+
+    final payload = request.payload;
+    final serviceId = payload?['service_id'] as int?;
+    final isActive = payload?['is_active'] as bool?;
+
+    if (serviceId == null || isActive == null) {
+      return Response.error(
+        request.requestId,
+        'Missing required fields: service_id, is_active',
+      );
+    }
+
+    final ok = await _requests.setServiceActive(
+      serviceId: serviceId,
+      isActive: isActive,
+    );
+    if (!ok) {
+      return Response.error(request.requestId, 'Service introuvable');
+    }
+
+    return Response.success(
+      request.requestId,
+      data: {'service_id': serviceId, 'is_active': isActive},
     );
   }
 

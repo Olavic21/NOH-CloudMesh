@@ -1,7 +1,10 @@
 /// Service de persistance et de lecture des notifications.
 library;
 
+import 'dart:convert';
+
 import '../database/database.dart';
+import '../src/net/client_registry.dart';
 import 'notification.dart';
 
 /// Service d'accès aux notifications en base de données.
@@ -46,6 +49,46 @@ class NotificationsService {
     );
 
     return rows.map(Notification.fromRow).toList();
+  }
+
+  /// Insère une notification pour un utilisateur.
+  ///
+  /// L'`event_id` unique garantit la déduplication : un événement déjà
+  /// enregistré retourne `null` sans erreur.
+  Future<Notification?> create({
+    required int userId,
+    required String eventId,
+    required String eventType,
+    Map<String, dynamic> payload = const {},
+    int? requestId,
+  }) async {
+    final row = await _db.queryOne(
+      'INSERT INTO notifications '
+      '(user_id, event_id, event_type, payload, request_id) '
+      'VALUES (@user_id, @event_id, @event_type, @payload::jsonb, @request_id) '
+      'ON CONFLICT (event_id) DO NOTHING '
+      'RETURNING $_columns',
+      parameters: {
+        'user_id': userId,
+        'event_id': eventId,
+        'event_type': eventType,
+        'payload': jsonEncode(payload),
+        'request_id': requestId,
+      },
+    );
+
+    final notification = row == null ? null : Notification.fromRow(row);
+
+    // Pousser l'événement aux connexions de l'utilisateur (temps réel)
+    if (notification != null) {
+      ClientRegistry.instance.publishToUser(
+        userId,
+        'NOTIFICATION',
+        notification.toJson(),
+      );
+    }
+
+    return notification;
   }
 
   /// Compte les notifications non lues d'un utilisateur.
