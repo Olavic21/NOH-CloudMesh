@@ -75,3 +75,34 @@ VALUES (
     'ADMIN',
     'Administrateur Système'
 ) ON CONFLICT (username) DO NOTHING;
+
+-- ============================================================
+-- Module notifications (Habiba)
+-- Une notification est destinée à un utilisateur unique et
+-- persistée afin d'être récupérée après une reconnexion.
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    event_id VARCHAR(50) UNIQUE NOT NULL,
+    event_type VARCHAR(50) NOT NULL CHECK (event_type IN (
+        'STATUS_CHANGED',
+        'INFORMATION_REQUESTED',
+        'REQUEST_APPROVED',
+        'REQUEST_REJECTED',
+        'ATTACHMENT_ADDED'
+    )),
+    payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    -- TODO: ajouter FK vers requests(id) après merge de feature/requests-module
+    request_id INTEGER,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    read_at TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_read
+    ON notifications(user_id, is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_event ON notifications(event_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_request ON notifications(request_id);
