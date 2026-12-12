@@ -1,13 +1,14 @@
 /// Service d'authentification côté client.
 library;
 
+import 'dart:convert';
 import 'dart:developer' as developer;
-import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:noh_common/models.dart';
 import 'package:noh_common/protocol.dart';
-import 'tcp_client.dart';
+import 'server_client.dart';
 
 /// Service d'authentification côté client.
 class AuthService {
@@ -16,15 +17,27 @@ class AuthService {
   static final AuthService _instance = AuthService._();
   static AuthService get instance => _instance;
 
-  // Sur émulateur Android, 10.0.2.2 pointe vers le localhost du PC hôte.
-  // Sur desktop/autres, on utilise localhost directement.
-  static String get _host =>
-      Platform.isAndroid ? '10.0.2.2' : 'localhost';
+  // Détermine l'hôte du serveur selon la plateforme :
+  // - Web : même hôte que la page (fonctionne en localhost et sur le LAN)
+  // - Émulateur Android : 10.0.2.2 pointe vers le localhost du PC hôte
+  // - Autres : localhost
+  static String get _host {
+    if (kIsWeb) {
+      final host = Uri.base.host;
+      return host.isEmpty ? 'localhost' : host;
+    }
+    return defaultTargetPlatform == TargetPlatform.android
+        ? '10.0.2.2'
+        : 'localhost';
+  }
 
-  final TcpClient _tcpClient = TcpClient(host: _host, port: 4000);
+  // Port WebSocket du serveur (transport commun à toutes les plateformes)
+  static const int _serverPort = 4001;
+
+  final ServerClient _client = ServerClient(host: _host, port: _serverPort);
 
   /// État de connexion.
-  bool get isConnected => _tcpClient.isConnected;
+  bool get isConnected => _client.isConnected;
 
   /// Utilisateur actuellement connecté.
   User? _currentUser;
@@ -35,16 +48,16 @@ class AuthService {
   String? get token => _token;
 
   /// Stream des événements du serveur.
-  Stream<Event> get eventStream => _tcpClient.eventStream;
+  Stream<Event> get eventStream => _client.eventStream;
 
   /// Connecte au serveur.
   Future<void> connect() async {
-    await _tcpClient.connect();
+    await _client.connect();
   }
 
   /// Déconnecte du serveur.
   void disconnect() {
-    _tcpClient.disconnect();
+    _client.disconnect();
     _currentUser = null;
     _token = null;
   }
@@ -68,7 +81,7 @@ class AuthService {
     );
 
     // Envoyer la requête et attendre la réponse
-    final response = await _tcpClient.sendRequest(request);
+    final response = await _client.sendRequest(request);
 
     // Vérifier le statut de la réponse
     if (response.status != ResponseStatus.success) {
@@ -106,7 +119,7 @@ class AuthService {
     );
 
     try {
-      await _tcpClient.sendRequest(request);
+      await _client.sendRequest(request);
     } catch (e) {
       developer.log('Logout error: $e');
     }
@@ -125,7 +138,7 @@ class AuthService {
       token: _token,
     );
 
-    final response = await _tcpClient.sendRequest(request);
+    final response = await _client.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
       developer.log('GetProfile failed: ${response.error}');
@@ -160,7 +173,7 @@ class AuthService {
       },
     );
 
-    final response = await _tcpClient.sendRequest(request);
+    final response = await _client.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
       developer.log('UpdateProfile failed: ${response.error}');
@@ -191,7 +204,7 @@ class AuthService {
       token: _token,
     );
 
-    final response = await _tcpClient.sendRequest(request);
+    final response = await _client.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
       developer.log('ListUsers failed: ${response.error}');
@@ -235,7 +248,7 @@ class AuthService {
       },
     );
 
-    final response = await _tcpClient.sendRequest(request);
+    final response = await _client.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
       developer.log('CreateUser failed: ${response.error}');
@@ -273,7 +286,7 @@ class AuthService {
       },
     );
 
-    final response = await _tcpClient.sendRequest(request);
+    final response = await _client.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
       developer.log('UpdateUser failed: ${response.error}');
@@ -295,7 +308,7 @@ class AuthService {
       payload: {'user_id': userId},
     );
 
-    final response = await _tcpClient.sendRequest(request);
+    final response = await _client.sendRequest(request);
 
     if (response.status != ResponseStatus.success) {
       developer.log('DeleteUser failed: ${response.error}');
@@ -303,6 +316,139 @@ class AuthService {
     }
 
     return true;
+  }
+
+  // ==================== Module Gestion des Demandes ====================
+
+  /// Envoie une action et retourne la réponse brute du serveur.
+  Future<Response> _call(RequestAction action, {Map<String, dynamic>? payload}) async {
+    if (_token == null) {
+      throw StateError('Not authenticated');
+    }
+    final request = Request(
+      requestId: 'req-${_generateRequestId()}',
+      action: action,
+      token: _token,
+      payload: payload,
+    );
+    return await _client.sendRequest(request);
+  }
+
+  /// Liste les services disponibles.
+  Future<List<Map<String, dynamic>>> getServices() async {
+    final response = await _call(RequestAction.getServices);
+    if (response.status != ResponseStatus.success) return [];
+    final data = response.data?['services'] as List<dynamic>?;
+    return data?.cast<Map<String, dynamic>>() ?? [];
+  }
+
+  /// Soumet une nouvelle demande administrative.
+  Future<AdminRequest?> submitRequest({
+    required RequestType requestType,
+    required String description,
+    required int serviceId,
+  }) async {
+    final response = await _call(
+      RequestAction.submitRequest,
+      payload: {
+        'request_type': requestType.value,
+        'description': description,
+        'service_id': serviceId,
+      },
+    );
+    if (response.status != ResponseStatus.success) {
+      developer.log('SubmitRequest failed: ${response.error}');
+      return null;
+    }
+    final data = response.data?['request'] as Map<String, dynamic>?;
+    return data != null ? AdminRequest.fromJson(data) : null;
+  }
+
+  /// Récupère les demandes de l'utilisateur connecté.
+  Future<List<AdminRequest>> getMyRequests() async {
+    final response = await _call(RequestAction.getMyRequests);
+    if (response.status != ResponseStatus.success) return [];
+    final data = response.data?['requests'] as List<dynamic>?;
+    return data
+            ?.map((r) => AdminRequest.fromJson(r as Map<String, dynamic>))
+            .toList() ??
+        [];
+  }
+
+  /// Récupère les demandes du service (agent) ou toutes (admin).
+  Future<List<AdminRequest>> getServiceRequests() async {
+    final response = await _call(RequestAction.getServiceRequests);
+    if (response.status != ResponseStatus.success) return [];
+    final data = response.data?['requests'] as List<dynamic>?;
+    return data
+            ?.map((r) => AdminRequest.fromJson(r as Map<String, dynamic>))
+            .toList() ??
+        [];
+  }
+
+  /// Récupère le détail d'une demande (historique + pièces jointes).
+  Future<Map<String, dynamic>?> getRequestDetails(int requestId) async {
+    final response = await _call(
+      RequestAction.getRequestDetails,
+      payload: {'request_id': requestId},
+    );
+    if (response.status != ResponseStatus.success) return null;
+    return response.data;
+  }
+
+  /// Change le statut d'une demande (agent/admin).
+  Future<bool> updateRequestStatus({
+    required int requestId,
+    required RequestStatus newStatus,
+    String? comment,
+  }) async {
+    final response = await _call(
+      RequestAction.updateRequestStatus,
+      payload: {
+        'request_id': requestId,
+        'new_status': newStatus.value,
+        'comment': ?comment,
+      },
+    );
+    if (response.status != ResponseStatus.success) {
+      developer.log('UpdateRequestStatus failed: ${response.error}');
+      return false;
+    }
+    return true;
+  }
+
+  /// Upload une pièce jointe sur une demande.
+  Future<AttachmentInfo?> uploadAttachment({
+    required int requestId,
+    required String fileName,
+    required String mimeType,
+    required List<int> bytes,
+  }) async {
+    final response = await _call(
+      RequestAction.uploadAttachment,
+      payload: {
+        'request_id': requestId,
+        'file_name': fileName,
+        'mime_type': mimeType,
+        'content_base64': base64Encode(bytes),
+      },
+    );
+    if (response.status != ResponseStatus.success) {
+      developer.log('UploadAttachment failed: ${response.error}');
+      return null;
+    }
+    final data = response.data?['attachment'] as Map<String, dynamic>?;
+    return data != null ? AttachmentInfo.fromJson(data) : null;
+  }
+
+  /// Télécharge une pièce jointe (retourne les métadonnées + contenu base64).
+  Future<Map<String, dynamic>?> downloadAttachment(int attachmentId) async {
+    final response = await _call(
+      RequestAction.downloadAttachment,
+      payload: {'attachment_id': attachmentId},
+    );
+    if (response.status != ResponseStatus.success) return null;
+    return response.data;
   }
 
   /// Génère un ID de requête aléatoire.
@@ -313,6 +459,6 @@ class AuthService {
 
   /// Libère les ressources.
   void dispose() {
-    _tcpClient.dispose();
+    _client.dispose();
   }
 }

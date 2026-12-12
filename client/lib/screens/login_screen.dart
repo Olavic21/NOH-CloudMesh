@@ -68,8 +68,8 @@ class _LoginScreenState extends State<LoginScreen> {
           setState(() {
             _isLoading = false;
           });
-          // Naviguer vers l'écran de profil
-          Navigator.of(context).pushReplacementNamed('/profile');
+          // Naviguer vers l'écran d'accueil
+          Navigator.of(context).pushReplacementNamed('/home');
         }
       } else {
         // Connexion échouée

@@ -75,3 +75,89 @@ VALUES (
     'ADMIN',
     'Administrateur Système'
 ) ON CONFLICT (username) DO NOTHING;
+
+-- Comptes de test (mot de passe: demo123)
+-- Hash SHA-256 de "demo123"
+INSERT INTO users (username, email, password_hash, role, full_name, service_id)
+VALUES (
+    'etudiant',
+    'etudiant@noh.edu',
+    'd3ad9315b7be5dd53b31a273b3b3aba5defe700808305aa16a3062b76658a791',
+    'STUDENT',
+    'Étudiant Démo',
+    NULL
+) ON CONFLICT (username) DO NOTHING;
+
+INSERT INTO users (username, email, password_hash, role, full_name, service_id)
+VALUES (
+    'agent',
+    'agent@noh.edu',
+    'd3ad9315b7be5dd53b31a273b3b3aba5defe700808305aa16a3062b76658a791',
+    'AGENT',
+    'Agent Démo',
+    (SELECT id FROM services WHERE name = 'Scolarité' LIMIT 1)
+) ON CONFLICT (username) DO NOTHING;
+
+-- =====================================================================
+-- Module Gestion des Demandes Administratives (Olama)
+-- =====================================================================
+
+-- Table des demandes administratives
+CREATE TABLE IF NOT EXISTS requests (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_type VARCHAR(50) NOT NULL CHECK (request_type IN (
+        'ATTESTATION_SCOLARITE',
+        'CERTIFICAT_SCOLARITE',
+        'RELEVE_NOTES',
+        'RECLAMATION_ADMINISTRATIVE'
+    )),
+    description TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'SUBMITTED' CHECK (status IN (
+        'SUBMITTED', 'IN_REVIEW', 'NEEDS_INFO', 'APPROVED', 'REJECTED'
+    )),
+    service_id INTEGER NOT NULL REFERENCES services(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_requests_user ON requests(user_id);
+CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status);
+CREATE INDEX IF NOT EXISTS idx_requests_service ON requests(service_id);
+
+-- Historique des transitions de statut
+CREATE TABLE IF NOT EXISTS request_history (
+    id SERIAL PRIMARY KEY,
+    request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+    previous_status VARCHAR(20),
+    new_status VARCHAR(20) NOT NULL,
+    actor_id INTEGER NOT NULL REFERENCES users(id),
+    comment TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_history_request ON request_history(request_id);
+
+-- Pièces jointes des demandes
+CREATE TABLE IF NOT EXISTS attachments (
+    id SERIAL PRIMARY KEY,
+    request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+    original_name VARCHAR(255) NOT NULL,
+    stored_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    file_size INTEGER NOT NULL,
+    storage_path VARCHAR(500) NOT NULL,
+    checksum VARCHAR(64) NOT NULL,
+    upload_status VARCHAR(20) NOT NULL DEFAULT 'COMPLETED' CHECK (upload_status IN (
+        'UPLOADING', 'COMPLETED', 'FAILED'
+    )),
+    uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_attachments_request ON attachments(request_id);
+
+-- Trigger updated_at pour requests
+CREATE TRIGGER update_requests_updated_at
+    BEFORE UPDATE ON requests
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();

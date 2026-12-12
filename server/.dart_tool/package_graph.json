@@ -9,7 +9,9 @@
       "dependencies": [
         "crypto",
         "noh_common",
-        "postgres"
+        "postgres",
+        "shelf",
+        "shelf_web_socket"
       ],
       "devDependencies": [
         "test"
@@ -44,6 +46,27 @@
         "web_socket_channel",
         "webkit_inspection_protocol",
         "yaml"
+      ]
+    },
+    {
+      "name": "shelf_web_socket",
+      "version": "3.0.0",
+      "dependencies": [
+        "shelf",
+        "stream_channel",
+        "web_socket_channel"
+      ]
+    },
+    {
+      "name": "shelf",
+      "version": "1.4.3",
+      "dependencies": [
+        "async",
+        "collection",
+        "http_parser",
+        "path",
+        "stack_trace",
+        "stream_channel"
       ]
     },
     {
@@ -171,15 +194,6 @@
       ]
     },
     {
-      "name": "shelf_web_socket",
-      "version": "3.0.0",
-      "dependencies": [
-        "shelf",
-        "stream_channel",
-        "web_socket_channel"
-      ]
-    },
-    {
       "name": "shelf_static",
       "version": "1.2.0",
       "dependencies": [
@@ -197,18 +211,6 @@
         "path",
         "shelf",
         "shelf_static"
-      ]
-    },
-    {
-      "name": "shelf",
-      "version": "1.4.3",
-      "dependencies": [
-        "async",
-        "collection",
-        "http_parser",
-        "path",
-        "stack_trace",
-        "stream_channel"
       ]
     },
     {
@@ -321,6 +323,16 @@
       ]
     },
     {
+      "name": "http_parser",
+      "version": "4.1.2",
+      "dependencies": [
+        "collection",
+        "source_span",
+        "string_scanner",
+        "typed_data"
+      ]
+    },
+    {
       "name": "meta",
       "version": "1.19.0",
       "dependencies": []
@@ -414,16 +426,6 @@
       "name": "mime",
       "version": "2.1.0",
       "dependencies": []
-    },
-    {
-      "name": "http_parser",
-      "version": "4.1.2",
-      "dependencies": [
-        "collection",
-        "source_span",
-        "string_scanner",
-        "typed_data"
-      ]
     },
     {
       "name": "convert",

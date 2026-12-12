@@ -3,6 +3,8 @@ library;
 
 import 'package:postgres/postgres.dart';
 
+import '../src/config.dart';
+
 /// Service singleton pour la connexion PostgreSQL.
 class DatabaseService {
   DatabaseService._();
@@ -11,6 +13,7 @@ class DatabaseService {
   static DatabaseService get instance => _instance;
 
   Connection? _connection;
+  Future<void>? _connecting;
 
   /// Connexion active à la base de données.
   Connection get connection {
@@ -37,18 +40,42 @@ class DatabaseService {
       return;
     }
 
+    // Évite les connexions concurrentes (TCP + WebSocket démarrent ensemble)
+    _connecting ??= _doConnect(
+      host: host,
+      port: port,
+      database: database,
+      username: username,
+      password: password,
+    );
+    try {
+      await _connecting;
+    } catch (_) {
+      _connecting = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _doConnect({
+    String? host,
+    int? port,
+    String? database,
+    String? username,
+    String? password,
+  }) async {
     _connection = await Connection.open(
       Endpoint(
-        host: host ?? 'localhost',
-        port: port ?? 5432,
-        database: database ?? 'noh_cloudmesh',
-        username: username ?? 'noh',
-        password: password ?? 'noh123',
+        host: host ?? AppConfig.dbHost,
+        port: port ?? AppConfig.dbPort,
+        database: database ?? AppConfig.dbName,
+        username: username ?? AppConfig.dbUser,
+        password: password ?? AppConfig.dbPassword,
       ),
       settings: ConnectionSettings(sslMode: SslMode.disable),
     );
 
-    print('Connected to PostgreSQL database: ${database ?? 'noh_cloudmesh'}');
+    print('Connected to PostgreSQL database: ${database ?? AppConfig.dbName}');
+    _connecting = null;
   }
 
   /// Ferme la connexion à la base de données.
@@ -93,6 +120,18 @@ class DatabaseService {
   }) async {
     final result = await execute(query, parameters: parameters);
     return result.map((row) => row.toColumnMap()).toList();
+  }
+
+  /// Exécute [fn] dans une transaction PostgreSQL (atomique).
+  ///
+  /// En cas d'exception dans [fn], la transaction est annulée (ROLLBACK).
+  /// Dans [fn], utiliser `tx.execute(Sql.named(query), parameters: params)`
+  /// pour les requêtes paramétrées.
+  Future<T> runTransaction<T>(Future<T> Function(TxSession tx) fn) {
+    if (!isConnected) {
+      throw StateError('Database not connected.');
+    }
+    return connection.runTx(fn);
   }
 
   /// Exécute une requête UPDATE ou DELETE et retourne le nombre de lignes affectées.

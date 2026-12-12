@@ -1,28 +1,33 @@
-/// Service TCP client pour communiquer avec le serveur.
+/// Client WebSocket pour communiquer avec le serveur N.O.H. CloudMesh.
+///
+/// Fonctionne sur toutes les plateformes Flutter, y compris le web
+/// (les navigateurs ne supportent pas les sockets TCP brutes).
 library;
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
-import 'dart:io';
 
-import 'package:noh_common/framing.dart';
 import 'package:noh_common/protocol.dart';
+import 'package:web_socket_channel/status.dart' as ws_status;
+import 'package:web_socket_channel/web_socket_channel.dart';
 
-/// Service TCP client pour communiquer avec le serveur.
-class TcpClient {
-  TcpClient({required this.host, required this.port});
+/// Client de transport WebSocket vers le serveur.
+class ServerClient {
+  ServerClient({required this.host, required this.port});
 
   final String host;
   final int port;
 
-  Socket? _socket;
-  final LengthPrefixFramer _framer = LengthPrefixFramer();
-  final StreamController<Response> _responseController = StreamController.broadcast();
-  final StreamController<Event> _eventController = StreamController.broadcast();
+  WebSocketChannel? _channel;
+  StreamSubscription<dynamic>? _subscription;
+  final StreamController<Response> _responseController =
+      StreamController.broadcast();
+  final StreamController<Event> _eventController =
+      StreamController.broadcast();
 
   /// État de connexion.
-  bool get isConnected => _socket != null;
+  bool get isConnected => _channel != null;
 
   /// Stream des réponses du serveur.
   Stream<Response> get responseStream => _responseController.stream;
@@ -30,17 +35,17 @@ class TcpClient {
   /// Stream des événements du serveur.
   Stream<Event> get eventStream => _eventController.stream;
 
-  /// Connecte au serveur TCP.
+  /// Connecte au serveur WebSocket.
   Future<void> connect() async {
     if (isConnected) {
       return;
     }
 
-    _socket = await Socket.connect(host, port);
-    developer.log('Connected to server at $host:$port');
+    final uri = Uri(scheme: 'ws', host: host, port: port, path: '/');
+    _channel = WebSocketChannel.connect(uri);
+    developer.log('Connecting to server at ws://$host:$port');
 
-    // Écouter les données entrantes
-    _socket!.listen(
+    _subscription = _channel!.stream.listen(
       _handleData,
       onError: _handleError,
       onDone: _handleDone,
@@ -49,9 +54,10 @@ class TcpClient {
 
   /// Déconnecte du serveur.
   void disconnect() {
-    _socket?.close();
-    _socket = null;
-    _framer.reset();
+    _subscription?.cancel();
+    _subscription = null;
+    _channel?.sink.close(ws_status.normalClosure);
+    _channel = null;
     developer.log('Disconnected from server');
   }
 
@@ -63,14 +69,10 @@ class TcpClient {
       throw StateError('Not connected to server');
     }
 
-    // Envoyer la requête
-    _sendFrame(request.toJson());
+    _sendJson(request.toJson());
 
-    // Attendre la réponse avec le même request_id
-    final response = await responseStream
+    return await responseStream
         .firstWhere((r) => r.requestId == request.requestId);
-
-    return response;
   }
 
   /// Envoie une requête sans attendre la réponse (fire and forget).
@@ -78,40 +80,28 @@ class TcpClient {
     if (!isConnected) {
       throw StateError('Not connected to server');
     }
-    _sendFrame(request.toJson());
+    _sendJson(request.toJson());
   }
 
   /// Gère les données reçues du serveur.
-  void _handleData(List<int> data) {
-    // Ajouter les données au framer
-    final messages = _framer.add(data);
-
-    // Traiter chaque message complet
-    for (final message in messages) {
-      _handleMessage(message);
+  void _handleData(dynamic data) {
+    // Le serveur envoie des messages texte JSON complets
+    if (data is! String) {
+      return;
     }
-  }
 
-  /// Gère un message complet reçu du serveur.
-  void _handleMessage(List<int> messageBytes) {
     try {
-      // Décoder le message JSON
-      final jsonString = utf8.decode(messageBytes);
+      final jsonString = data;
       final json = jsonDecode(jsonString) as Map<String, dynamic>;
 
       developer.log('Received: $jsonString');
 
-      // Déterminer le type de message
       final type = json['type'] as String?;
 
       if (type == MessageType.response.value) {
-        // C'est une réponse
-        final response = Response.fromJson(json);
-        _responseController.add(response);
+        _responseController.add(Response.fromJson(json));
       } else if (type == MessageType.event.value) {
-        // C'est un événement
-        final event = Event.fromJson(json);
-        _eventController.add(event);
+        _eventController.add(Event.fromJson(json));
       } else {
         developer.log('Unknown message type: $type');
       }
@@ -120,19 +110,16 @@ class TcpClient {
     }
   }
 
-  /// Envoie un frame au serveur.
-  void _sendFrame(Map<String, dynamic> json) {
+  /// Envoie un message JSON au serveur.
+  void _sendJson(Map<String, dynamic> json) {
     final jsonString = jsonEncode(json);
-    final body = utf8.encode(jsonString);
-    final frame = encodeFrame(body);
-
-    _socket!.add(frame);
+    _channel!.sink.add(jsonString);
     developer.log('Sent: $jsonString');
   }
 
   /// Gère les erreurs de connexion.
   void _handleError(Object error) {
-    developer.log('Socket error: $error');
+    developer.log('WebSocket error: $error');
     disconnect();
   }
 

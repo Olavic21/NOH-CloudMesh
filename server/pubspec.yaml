@@ -11,6 +11,8 @@ dependencies:
     path: ../common
   postgres: ^3.5.0
   crypto: ^3.0.3
+  shelf: ^1.4.3
+  shelf_web_socket: ^3.0.0
 
 dev_dependencies:
   test: ^1.25.0

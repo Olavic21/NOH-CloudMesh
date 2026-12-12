@@ -38,6 +38,8 @@ dependencies:
   # Code commun partagé avec le serveur
   noh_common:
     path: ../common
+  web_socket_channel: ^3.0.3
+  file_picker: ^13.6.1
 
 dev_dependencies:
   flutter_test:

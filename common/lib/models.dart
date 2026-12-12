@@ -203,6 +203,228 @@ class Session {
   }
 }
 
+/// Types de demandes administratives.
+enum RequestType {
+  attestationScolarite('ATTESTATION_SCOLARITE'),
+  certificatScolarite('CERTIFICAT_SCOLARITE'),
+  releveNotes('RELEVE_NOTES'),
+  reclamationAdministrative('RECLAMATION_ADMINISTRATIVE');
+
+  final String value;
+  const RequestType(this.value);
+
+  static RequestType fromString(String value) {
+    return RequestType.values.firstWhere(
+      (type) => type.value == value,
+      orElse: () => throw ArgumentError('Invalid request type: $value'),
+    );
+  }
+}
+
+/// Statuts d'une demande administrative.
+enum RequestStatus {
+  submitted('SUBMITTED'),
+  inReview('IN_REVIEW'),
+  needsInfo('NEEDS_INFO'),
+  approved('APPROVED'),
+  rejected('REJECTED');
+
+  final String value;
+  const RequestStatus(this.value);
+
+  static RequestStatus fromString(String value) {
+    return RequestStatus.values.firstWhere(
+      (status) => status.value == value,
+      orElse: () => throw ArgumentError('Invalid request status: $value'),
+    );
+  }
+}
+
+/// Modèle représentant une demande administrative.
+class AdminRequest {
+  AdminRequest({
+    required this.id,
+    required this.userId,
+    required this.requestType,
+    required this.description,
+    required this.status,
+    required this.serviceId,
+    this.createdAt,
+    this.updatedAt,
+    this.username,
+    this.serviceName,
+  });
+
+  final int id;
+  final int userId;
+  final RequestType requestType;
+  final String description;
+  final RequestStatus status;
+  final int serviceId;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  /// Rempli uniquement pour les vues agent (jointure users).
+  final String? username;
+
+  /// Rempli uniquement pour les vues agent (jointure services).
+  final String? serviceName;
+
+  factory AdminRequest.fromJson(Map<String, dynamic> json) {
+    return AdminRequest(
+      id: json['id'] as int,
+      userId: json['user_id'] as int,
+      requestType: RequestType.fromString(json['request_type'] as String),
+      description: json['description'] as String,
+      status: RequestStatus.fromString(json['status'] as String),
+      serviceId: json['service_id'] as int,
+      createdAt: json['created_at'] != null
+          ? DateTime.parse(json['created_at'] as String)
+          : null,
+      updatedAt: json['updated_at'] != null
+          ? DateTime.parse(json['updated_at'] as String)
+          : null,
+      username: json['username'] as String?,
+      serviceName: json['service_name'] as String?,
+    );
+  }
+
+  factory AdminRequest.fromPostgresRow(Map<String, dynamic> row) {
+    return AdminRequest(
+      id: row['id'] as int,
+      userId: row['user_id'] as int,
+      requestType: RequestType.fromString(row['request_type'] as String),
+      description: row['description'] as String,
+      status: RequestStatus.fromString(row['status'] as String),
+      serviceId: row['service_id'] as int,
+      createdAt: _parseDate(row['created_at']),
+      updatedAt: _parseDate(row['updated_at']),
+      username: row['username'] as String?,
+      serviceName: row['service_name'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'user_id': userId,
+      'request_type': requestType.value,
+      'description': description,
+      'status': status.value,
+      'service_id': serviceId,
+      'created_at': createdAt?.toIso8601String(),
+      'updated_at': updatedAt?.toIso8601String(),
+      'username': username,
+      'service_name': serviceName,
+    };
+  }
+}
+
+/// Entrée de l'historique des transitions de statut.
+class RequestHistoryEntry {
+  RequestHistoryEntry({
+    required this.id,
+    required this.requestId,
+    this.previousStatus,
+    required this.newStatus,
+    required this.actorId,
+    this.comment,
+    this.createdAt,
+    this.actorName,
+  });
+
+  final int id;
+  final int requestId;
+  final RequestStatus? previousStatus;
+  final RequestStatus newStatus;
+  final int actorId;
+  final String? comment;
+  final DateTime? createdAt;
+  final String? actorName;
+
+  factory RequestHistoryEntry.fromPostgresRow(Map<String, dynamic> row) {
+    return RequestHistoryEntry(
+      id: row['id'] as int,
+      requestId: row['request_id'] as int,
+      previousStatus: row['previous_status'] != null
+          ? RequestStatus.fromString(row['previous_status'] as String)
+          : null,
+      newStatus: RequestStatus.fromString(row['new_status'] as String),
+      actorId: row['actor_id'] as int,
+      comment: row['comment'] as String?,
+      createdAt: _parseDate(row['created_at']),
+      actorName: row['actor_name'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'request_id': requestId,
+      'previous_status': previousStatus?.value,
+      'new_status': newStatus.value,
+      'actor_id': actorId,
+      'comment': comment,
+      'created_at': createdAt?.toIso8601String(),
+      'actor_name': actorName,
+    };
+  }
+}
+
+/// Pièce jointe à une demande.
+class AttachmentInfo {
+  AttachmentInfo({
+    required this.id,
+    required this.requestId,
+    required this.originalName,
+    required this.mimeType,
+    required this.fileSize,
+    this.uploadedAt,
+  });
+
+  final int id;
+  final int requestId;
+  final String originalName;
+  final String mimeType;
+  final int fileSize;
+  final DateTime? uploadedAt;
+
+  factory AttachmentInfo.fromJson(Map<String, dynamic> json) {
+    return AttachmentInfo(
+      id: json['id'] as int,
+      requestId: json['request_id'] as int,
+      originalName: json['original_name'] as String,
+      mimeType: json['mime_type'] as String,
+      fileSize: json['file_size'] as int,
+      uploadedAt: json['uploaded_at'] != null
+          ? DateTime.parse(json['uploaded_at'] as String)
+          : null,
+    );
+  }
+
+  factory AttachmentInfo.fromPostgresRow(Map<String, dynamic> row) {
+    return AttachmentInfo(
+      id: row['id'] as int,
+      requestId: row['request_id'] as int,
+      originalName: row['original_name'] as String,
+      mimeType: row['mime_type'] as String,
+      fileSize: row['file_size'] as int,
+      uploadedAt: _parseDate(row['uploaded_at']),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'request_id': requestId,
+      'original_name': originalName,
+      'mime_type': mimeType,
+      'file_size': fileSize,
+      'uploaded_at': uploadedAt?.toIso8601String(),
+    };
+  }
+}
+
 /// Parse une date depuis une valeur de base de données.
 ///
 /// Gère les cas où la valeur est :
