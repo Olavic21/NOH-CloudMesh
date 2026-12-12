@@ -12,6 +12,8 @@ class WsTestClient {
     );
     _channel.stream.listen((data) {
       final json = jsonDecode(data as String) as Map<String, dynamic>;
+      // Ignorer les événements pushés (pas de request_id)
+      if (json['type'] == 'EVENT') return;
       final completer = _pending.remove(json['request_id'] as String);
       completer?.complete(json);
     });
