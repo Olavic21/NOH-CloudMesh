@@ -11,6 +11,7 @@ import '../../auth/logout_handler.dart';
 import '../../auth/profile_handler.dart';
 import '../../auth/user_management_handler.dart';
 import '../../database/database.dart';
+import '../../notifications/notification_handler.dart';
 
 /// Serveur TCP qui traite les requêtes clients avec Length-Prefix Framing.
 class TcpServer {
@@ -21,7 +22,9 @@ class TcpServer {
   final LoginHandler _loginHandler = LoginHandler.instance;
   final LogoutHandler _logoutHandler = LogoutHandler.instance;
   final ProfileHandler _profileHandler = ProfileHandler.instance;
-  final UserManagementHandler _userManagementHandler = UserManagementHandler.instance;
+  final UserManagementHandler _userManagementHandler =
+      UserManagementHandler.instance;
+  final NotificationHandler _notificationHandler = NotificationHandler.instance;
 
   /// Démarre le serveur TCP.
   Future<void> start() async {
@@ -127,6 +130,9 @@ class TcpServer {
       case RequestAction.updateUser:
       case RequestAction.deleteUser:
         return await _userManagementHandler.handle(request);
+      case RequestAction.getNotifications:
+      case RequestAction.acknowledgeNotification:
+        return await _notificationHandler.handle(request);
       default:
         return Response.error(
           request.requestId,
